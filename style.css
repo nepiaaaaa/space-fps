@@ -156,6 +156,7 @@ kbd{border-radius:0;border-color:#53e6ff80;color:var(--c2);font-size:15px}
 #under{position:absolute;left:50%;top:60%;transform:translateX(-50%);display:grid;gap:4px;text-align:center;padding:12px 34px;font-family:var(--tx);font-size:18px;color:#ffe1dc;background:#3a0906cc;border:1px solid #ff5a4a}#under b{font-size:26px;color:#ff8a7a}
 #n-list .kick{font-size:13px;padding:2px 10px;margin:0 0 0 8px;min-width:0;opacity:.75}#n-list .kick[data-sure]{color:#ff8a74;opacity:1}
 #prot{position:absolute;left:50%;top:66%;transform:translateX(-50%);width:220px;text-align:center;padding:8px 0 10px;font-family:var(--tx);font-size:22px;color:#dffaff;background:#04243ab0;border:1px solid #6fe3ff}#prot b{color:#6fe3ff}#prot i{display:block;height:3px;margin:6px auto 5px;background:#6fe3ff}#prot small{display:block;font-size:13px;opacity:.85}#hud:has(#under:not([hidden])) #prot{display:none}#prot[hidden]{display:none}
-#d-modes button small{display:block;font-size:12px;font-weight:400;opacity:.8;margin-top:3px;min-height:1.3em}
+#d-modes button small{display:block;font-size:13px;font-weight:400;opacity:1;margin-top:3px;min-height:1.3em}
 #n-find{text-align:center;padding:26px 0}#q-title{font-size:22px}#q-count{font-size:22px;margin:10px 0}#q-count b{font-size:58px;color:var(--c)}#q-info b{color:var(--c)}
 #n-rate{font-size:22px}#n-rate b{color:var(--c)}
+#wait{position:absolute;top:64px;left:50%;transform:translateX(-50%);padding:5px 16px;font-size:18px;color:#ffc27a;background:#04101acc;white-space:nowrap}

@@ -29,7 +29,7 @@ const ARMS = [
 ];
 
 export class Referee {
-  constructor(send, kick, done = () => {}) { this.send = send; this.kick = kick; this.done = done; this.rule = null; this.ids = () => []; // rule: 相手さがしの試合の決まり
+  constructor(send, kick, done = () => {}) { this.send = send; this.kick = kick; this.done = done; this.rule = null; this.host = 1; this.ids = () => []; // rule: 相手さがしの試合の決まり
     this.teams = new Map(); this.m = null; }
   // 試合の用意。old: サーバーが眠っていた間の試合を、部屋の主の記録から続ける
   begin(d, now, old) { if (this.rule?.rated) this.teams = new Map(this.ids().sort((a, b) => a - b).map((id, i) => [id, this.rule.size ? i % 2 : -1])); /* 部屋の主には決めさせない */ this.m = { gone: [], old: !!old, t0: now - (old ? d.el : 0), goal: clamp(d.goal | 0, 1, 99), min: clamp(d.min | 0, 1, 60), size: clamp(d.size | 0, 0, 3), score: old && Array.isArray(d.sc) ? [d.sc[0] | 0, d.sc[1] | 0] : [0, 0], over: false, e: new Map() }; for (const [id, t] of this.teams) this.ent(id, t, old); }
@@ -37,18 +37,18 @@ export class Referee {
   mates(a, b) { return this.m.size > 0 && a !== b && a.t >= 0 && a.t === b.t; }
   left(id, now) { // 試合中に抜けた人は、レート戦では最下位になる
     const m = this.m, e = m?.e.get(id); this.teams.delete(id); m?.e.delete(id); if (!this.rule?.rated || !m || m.over || !e || id >= 100) return;
-    m.gone.push(id); if (id === 1 || m.e.size < 2) this.finish();
+    m.gone.push(id); if (m.e.size < 2) this.finish();
   }
-  finish() { const m = this.m; if (!m || m.over) return; m.over = true; this.send(0, 'end', 0, 1); this.done(m.old ? null : [...[...m.e.values()].filter(e => e.id < 100).map(e => ({ id: e.id, s: e.k })), ...m.gone.map(id => ({ id, s: -1 }))]); }
+  finish() { const m = this.m; if (!m || m.over) return; m.over = true; this.send(0, 'end', 0, this.host); this.done(m.old ? null : [...[...m.e.values()].filter(e => e.id < 100).map(e => ({ id: e.id, s: e.k })), ...m.gone.map(id => ({ id, s: -1 }))]); }
   // 怪しい動きの点数。回線の乱れでもたまに起きるので、続いたときだけ外す
   flag(e, n, now) { e.bad = Math.max(0, e.bad - (now - e.badT) / 1000) + n; e.badT = now; if (e.bad > KICK && e.id < 100) this.kick(e.id); }
   hpOf(e, now) { return e.hp <= 0 ? 0 : Math.min(HP, e.hp + Math.max(0, now - e.hurt - REGEN_DELAY) / 1000 * REGEN); }
 
   // 1通ずつ調べ、回してよい中身を返す。null なら捨てる
   check(k, d, f, to, now) {
-    const m = this.m, e = m?.e.get(f), host = f === 1, R = this.rule; if (R?.rated && m && !m.over && now - m.t0 > R.mins * 60000) { this.finish(); return null; }
+    const m = this.m, e = m?.e.get(f), host = f === this.host, R = this.rule; if (R?.rated && m && !m.over && now - m.t0 > R.mins * 60000) { this.finish(); return null; }
     switch (k) {
-      case 'hello': case 'team': return to === 1 && !host ? d ?? 0 : null;
+      case 'hello': case 'team': return to === this.host && !host ? d ?? 0 : null;
       case 'sync': return host ? this.sync(d, now) : null;
       case 'start': if (!host || !d || !num(d.el)) return null; if (R) { if (!to && (m || (R.rated && this.ids().length < 2))) return null; d = { el: to ? d.el : 0, goal: R.goal, min: R.mins, size: R.size }; } if (!to) this.begin(d, now); return d;
       case 'end': if (!host || !m || m.over || !(Math.max(...(m.size ? m.score : [...m.e.values()].map(q => q.k))) >= m.goal || now - m.t0 > m.min * 60000 - 5000)) return null; if (R?.rated) { this.finish(); return null; } m.over = true; this.done(null); return 0;
@@ -65,7 +65,7 @@ export class Referee {
     return null;
   }
   sync(d, now) {
-    if (!d || !Array.isArray(d.p)) return null; const R = this.rule, on = R?.rated && new Set(this.ids()), l = d.p.filter(x => Array.isArray(x) && Number.isInteger(x[0]) && x[0] > 0 && x[0] < 200 && (!on || on.has(x[0]))).slice(0, 16), run = this.m && !this.m.over;
+    if (!d || !Array.isArray(d.p)) return null; const R = this.rule, on = new Set(this.ids()), l = d.p.filter(x => Array.isArray(x) && Number.isInteger(x[0]) && x[0] > 0 && x[0] < 200 && (x[0] >= 100 ? !R?.rated : on.has(x[0]))).slice(0, 16), run = this.m && !this.m.over;
     this.teams = new Map(l.map(x => [x[0], clamp(x[4] | 0, -1, 1)])); if (d.on && !this.m && num(d.el)) { this.begin(d, now, true); for (const x of l) Object.assign(this.m.e.get(x[0]), { k: x[2] | 0, d: x[3] | 0 }); }
     else if (run && d.on) { for (const [id, t] of this.teams) { const e = this.m.e.get(id) || this.ent(id, t); if (e.t < 0) e.t = t; } for (const id of [...this.m.e.keys()]) if (id >= 100 && !this.teams.has(id)) this.m.e.delete(id); } // 試合中のチーム替えは認めない
     const m = this.m, o = { on: !!d.on, el: num(d.el) ? d.el : 0, size: clamp(d.size | 0, 0, 3), sc: m ? m.score : [0, 0], p: l.map(([id, n]) => { const e = m?.e.get(id); return [id, String(n ?? '').slice(0, 24), e?.k ?? 0, e?.d ?? 0, m && !m.over && d.on ? e?.t ?? -1 : this.teams.get(id)]; }) };
