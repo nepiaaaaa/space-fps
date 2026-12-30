@@ -25,11 +25,14 @@ export class Room {
     ctx.blockConcurrencyWhile(async () => { this.mt = (await ctx.storage.get('mt')) || null; this.rule(); });
   }
   // 送り主・相手ごとの結果は審判が決める。to が 0 なら全員、100 以上(CPU)なら部屋の主へ
-  boot() { this.out = null; this.ref = new Referee((to, k, d, f) => { for (const id of to >= 100 ? [this.hid] : to ? [to] : this.peers().keys()) this.add(id, [k, d, f, to]); }, id => this.eject(id, '_cheat'), l => this.over(l)); this.ref.host = this.hid; this.rule(); }
+  boot() { this.out = null; this.ref = new Referee((to, k, d, f) => { for (const id of to >= 100 ? [this.hid] : to ? [to] : this.peers().keys()) this.add(id, [k, d, f, to]); }, id => this.cheat(id), l => this.over(l)); this.ref.host = this.hid; this.rule(); }
   rule() { const r = this.mt && RULES[this.mt.mode]; this.ref.rule = r || null; this.ref.ids = () => [...this.peers().keys()]; }
   add(id, x) { if (!this.peers().has(id)) return; const o = this.out ||= new Map(); if (!o.has(id)) o.set(id, []); o.get(id).push(x); }
   flush() { const o = this.out; this.out = null; if (o) for (const [id, l] of o) { const ws = this.peers().get(id); if (ws) this.put(ws, l); } }
   eject(id, why) { const ws = this.peers().get(id); if (ws) { this.put(ws, [[why]]); this.drop(id); } }
+  cheat(id) { // 不正と判断した人を外し、ほかの人に知らせる。相手さがしの部屋なら、しばらく相手さがしも止める
+    const k = this.ks.get(id); if (this.mt && k) this.ctx.waitUntil(this.lobby('bench', { k }).catch(() => {})); for (const q of this.peers().keys()) if (q !== id) this.add(q, ['caught', id, this.hid, 0]); this.eject(id, '_cheat');
+  }
   locked() { const a = this.peers().get(this.hid)?.deserializeAttachment(); return !!(a && a.lock); } // 入室を止めているか。部屋の主の接続に付けておく
   // 眠りから覚めたあとも、番号は接続に付けた情報から戻せる
   peers() { if (!this.map) { this.map = new Map(); for (const ws of this.ctx.getWebSockets()) { const a = ws.deserializeAttachment(); if (a && a.id) { this.map.set(a.id, ws); if (a.h) this.hid = a.id; } } this.ref.host = this.hid; } return this.map; }

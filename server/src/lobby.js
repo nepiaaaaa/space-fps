@@ -30,9 +30,10 @@ export const elo = res => res.map((a, i) => {
   return Math.max(100, Math.round(a.r + (a.g < 10 ? 40 : 24) * d / Math.max(1, res.length - 1)));
 });
 
+const BENCH = 600000; // 不正で外された人が、次に相手を探せるまで(ミリ秒)
 export class Lobby {
   constructor(ctx, env) {
-    this.ctx = ctx; this.env = env; this.rooms = {}; this.busy = new Map(); this.sent = '';
+    this.ctx = ctx; this.env = env; this.rooms = {}; this.busy = new Map(); this.bench = new Map(); /* 不正で外された人の、待ちの終わり */ this.sent = '';
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); ctx.blockConcurrencyWhile(async () => { this.rooms = (await ctx.storage.get('rooms')) || {}; });
   }
   all() { return this.ctx.getWebSockets().map(ws => [ws, ws.deserializeAttachment()]).filter(x => x[1]); }
@@ -46,6 +47,7 @@ export class Lobby {
   async fetch(req) {
     const u = new URL(req.url);
     if (u.pathname === '/count') { const d = await req.json(), r = this.rooms[d.code]; if (r) { if (d.over || d.n < 1) delete this.rooms[d.code]; else { r.n = d.n; } await this.save(); this.tell(); if (this.rooms[d.code]) await this.match(); } return json(0); } // 部屋からの知らせ(外からは届かない)
+    if (u.pathname === '/bench') { const now = Date.now(); for (const [k, t] of this.bench) if (t < now) this.bench.delete(k); this.bench.set((await req.json()).k, now + BENCH); return json(0); }
     if (u.pathname === '/result') { const d = await req.json(), m = d.mode; const c = []; for (const x of d.res) c.push(await this.card(x.k)); const to = elo(d.res.map((x, i) => ({ r: c[i].r[m], g: c[i].g[m], s: x.s }))), out = d.res.map((x, i) => [c[i].r[m], to[i]]); for (let i = 0; i < c.length; i++) { c[i].r[m] = to[i]; c[i].g[m]++; await this.ctx.storage.put('r:' + d.res[i].k, c[i]); } return json(out); }
     const [client, ws] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(ws);
     if (u.searchParams.get('v') !== this.env.VER) { this.put(ws, [['_old']]); ws.close(1000, 'old'); }
@@ -59,6 +61,7 @@ export class Lobby {
     if (op === 'x') { this.set(ws, { ...ws.deserializeAttachment(), m: -1, s: now }); this.tell(); return; }
     if ((op !== 'q' && op !== 'me') || !/^[a-f0-9]{32}$/.test(d?.key)) return; const k = await hash(d.key), c = await this.card(k); if (!ws.deserializeAttachment()) return;
     this.put(ws, [['_me', c]]); if (op === 'me' || !(Number.isInteger(d.mode) && RULES[d.mode])) return;
+    const till = this.bench.get(k); if (till > now) { this.put(ws, [['_bench', Math.ceil((till - now) / 60000)]]); return; }
     for (const [o, a] of this.all()) if (o !== ws && a.k === k && a.m >= 0) { this.set(o, { ...a, m: -1 }); this.put(o, [['_dup']]); } // 同じ人が2つの画面で待つのを防ぐ
     this.set(ws, { m: d.mode, k, r: RULES[d.mode].rated ? c.r[d.mode] : 0, t: now, s: now }); await this.match(); this.tell();
   }

@@ -1336,6 +1336,7 @@ Object.assign(NET.handlers, {
   shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
   act(d, f) { const e = enemies.find(q => q.net === f); if (!MP.on || !e?.alive) return; if (d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); if (d === 2) { e.slashAt = time; SFX.foeSlash(e.m.position, mate(f)); } },
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
+  caught(d) { if (!MP.players.has(d)) return; const li = document.createElement('div'); li.textContent = `${nameOf(d)} を不正の疑いで外しました`; $('kills').prepend(li); setTimeout(() => li.remove(), 9000); },
   fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
   die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
   rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[2].color).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
@@ -1409,6 +1410,7 @@ function stopFind() { FIND.mode = -1; NET.lobby.cancel(); mpRoom(); }
 $('q-go').onclick = () => findMatch(+$('d-mode').value); $('q-stop').onclick = stopFind;
 NET.lobby.onnews = (k, d) => {
   if (k === '_n') FIND.n = d; if (k === '_me') FIND.me = d; if (k === '_down') { FIND.n = null; }
+  if (k === '_bench') { FIND.mode = -1; $('n-msg').textContent = `不正の疑いで外されたため、あと約${d | 0}分は相手を探せません。`; }
   if (k === '_dup') { FIND.mode = -1; $('n-msg').textContent = 'ほかの画面で相手を探しているため、こちらは止めました。'; } if (k === '_old') { FIND.mode = -1; $('n-msg').textContent = 'ゲームが新しくなりました。ページを読み込み直してください。'; }
   if (k === '_match' && d?.code) { FIND.mode = -1; NET.lobby.close(); if (MP.solo) mpQuit('', true); /* 練習を切り上げる */ if (document.hidden) document.title = '● 相手が見つかりました'; SFX.wave(); mpConnect(() => NET.enter(d.code, d.tok), '相手が見つかりました。つないでいます…'); }
   if (!$('p-net').hidden) mpRoom();

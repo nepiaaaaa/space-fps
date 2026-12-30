@@ -49,7 +49,7 @@ window.FPSNet = (() => {
   L.open = () => {
     if (L.ws || !base()) return; L.on = true; clearTimeout(L.retry); let s; try { s = L.ws = new WebSocket(`${base()}/lobby?v=${VER}`); } catch { return; }
     s.onopen = () => { L.up = true; say(L.want >= 0 ? 'q' : 'me', { key, mode: L.want }); L.ping = setInterval(() => { if (s.readyState === 1) s.send('ping'); }, 15000); };
-    s.onmessage = e => { if (e.data === 'pong' || L.ws !== s) return; let l; try { l = JSON.parse(e.data); } catch { return; } for (const [k, d] of l) { if (k === '_match' || k === '_dup' || k === '_old') L.want = -1; if (k === '_old') L.on = false; L.onnews(k, d); } };
+    s.onmessage = e => { if (e.data === 'pong' || L.ws !== s) return; let l; try { l = JSON.parse(e.data); } catch { return; } for (const [k, d] of l) { if (k === '_match' || k === '_bench' || k === '_dup' || k === '_old') L.want = -1; if (k === '_old') L.on = false; L.onnews(k, d); } };
     s.onclose = s.onerror = () => { if (L.ws !== s) return; clearInterval(L.ping); L.ws = null; L.up = false; L.onnews('_down'); if (L.on) L.retry = setTimeout(L.open, 6000); };
   };
   L.join = m => { L.want = m; if (L.up) say('q', { key, mode: m }); else L.open(); };
