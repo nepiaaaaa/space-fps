@@ -20,11 +20,12 @@ const blocked = (a, b) => slim.some(s => { let t0 = 0, t1 = 1; for (let i = 0; i
 const inside = p => slim.some(s => p[0] > s[0] && p[0] < s[3] && p[1] + .9 > s[1] && p[1] + .9 < s[4] && p[2] > s[2] && p[2] < s[5]);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), num = Number.isFinite, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const vec = a => Array.isArray(a) && a.length === 3 && a.every(v => num(v) && Math.abs(v) < 400) ? a : null;
-// 武器ごとの上限。0 ライフル、1 ショットガン、2 ランチャー、3 近接、4 重力グレネード、5 軌道砲。times: [ミリ秒, その間に当てられる回数]
+// 武器ごとの上限。0 ライフル、1 ショットガン、2 ランチャー、3 近接、4 重力グレネード、5 軌道砲、6 ブレード。times: [ミリ秒, その間に当てられる回数]
 const ARMS = [
   { max: () => 45, range: 130, times: [[1000, 18], [4000, 38]] },
   { max: d => 400 * clamp(1 - (d - 8) / 17.5, .08, 1), range: 130, times: [[1400, 4], [6000, 9]] },
   { max: () => 116, near: 10, ev: 'boom' }, { max: () => 150, range: 7, times: [[1200, 4]] }, { max: () => 110, near: 9.5, ev: 'well' }, { max: () => 900, near: 14, flat: true, ev: 'strike' },
+  { max: () => 150, range: 8, times: [[1300, 5]] }, // 6 ブレード
 ];
 
 export class Referee {
@@ -52,7 +53,7 @@ export class Referee {
       case 'p': return this.move(e, d, now);
       case 'hit': this.hit(e, d, m.e.get(to), now); return null;
       case 'self': if (num(d?.d) && d.d > 0 && e.hp > 0) { e.selfAt = now; this.damage(e, Math.min(999, d.d), 0, false, now); } return null;
-      case 'act': return d === 1 && e.hp > 0 ? 1 : null;
+      case 'act': if (d === 2) e.safe = 0; return (d === 1 || d === 2) && e.hp > 0 ? d : null;
       case 'shot': if (!(e.hp > 0 || now - e.dead < 400) || !Array.isArray(d?.e) || !(d.w === 0 || d.w === 1) || !this.often(e, 's' + d.w, d.w ? [[1400, 4]] : [[1000, 18]], now)) return null; e.safe = 0; return { w: d.w, e: d.e.slice(0, 12).filter(vec) };
       case 'rocket': case 'nade': case 'boom': case 'well': case 'strike': return this.gadget(k, e, d, now);
     }
@@ -69,16 +70,16 @@ export class Referee {
     if (!Array.isArray(d) || d.length !== 6 || !d.every(num)) return null; const p = d.slice(0, 3), up = !!(d[5] & 4), last = e.hist[e.hist.length - 1];
     e.tok = Math.min(BURST, e.tok + (now - e.at) / 1000 * SPEED); e.at = now;
     if (e.hp <= 0) {
-      if (!up || (!e.free && (now - e.dead < RESPAWN || !SPAWNS.some(s => dist(s, p) < 8)))) return [...p, d[3], d[4], d[5] & 3];
+      if (!up || (!e.free && (now - e.dead < RESPAWN || !SPAWNS.some(s => dist(s, p) < 8)))) return [...p, d[3], d[4], d[5] & 11];
       Object.assign(e, { hp: HP, hurt: 0, safe: now + PROTECT, hist: [], nades: 1, rockets: 6, streak: 0, strike: 0, under: 0, tok: BURST, free: false });
     } else if (last) {
-      const go = dist(last.p, p); if (go > e.tok || inside(p)) { if (now - e.fix > 600) { e.fix = now; if (go > e.tok) this.flag(e, 5, now); /* 戻す指示が届くまでの分は数えない */ this.send(e.id, 'fix', last.p, 0); } return [...last.p, d[3], d[4], d[5] & 3 | 4]; }
+      const go = dist(last.p, p); if (go > e.tok || inside(p)) { if (now - e.fix > 600) { e.fix = now; if (go > e.tok) this.flag(e, 5, now); /* 戻す指示が届くまでの分は数えない */ this.send(e.id, 'fix', last.p, 0); } return [...last.p, d[3], d[4], d[5] & 11 | 4]; }
       e.tok -= go;
     }
     e.hist.push({ t: now, p, low: !!(d[5] & 2) }); if (e.hist.length > 14) e.hist.shift();
     // 落下と床下の危険区域。本人が知らせてこないときは、こちらで減らす
     if (p[1] < -34) this.damage(e, 999, 0, false, now); else if (p[1] < -1.2 && (now - this.m.t0) / 1000 % (LOW + ZERO) > LOW + .5) { e.under ||= now; if (now - e.under > 3000 && now - Math.max(e.selfAt || 0, e.unT || 0) > 1000) { e.unT = now; this.damage(e, 40, 0, false, now); } } else e.under = 0;
-    return [...p, d[3], d[4], d[5] & 3 | (e.hp > 0 ? 4 : 0)];
+    return [...p, d[3], d[4], d[5] & 11 | (e.hp > 0 ? 4 : 0)];
   }
   often(e, key, times, now) { let l = e.fires.get(key); if (!l) e.fires.set(key, l = []); while (l.length && now - l[0] > 6500) l.shift(); if (times.some(([ms, n]) => l.filter(t => now - t < ms).length >= n)) return false; l.push(now); return true; }
   gadget(k, e, d, now) {

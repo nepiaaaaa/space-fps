@@ -44,13 +44,16 @@ const CFG = {
   gravLow: 7, lowTime: 30, zeroTime: 13,   // 低重力の強さ、低重力と無重力それぞれの秒数
   zeroSpeed: 16, zeroBoost: 23, zeroAccel: 62, zeroBrake: 1.5, zeroDash: 27, // 無重力: ふつうの速さ、Shift 長押しの速さ、加速、手を離したときの止まりやすさ、ダッシュの初速
   underY: -.9, underGrace: 1.5, underDmg: 20, // 無重力中の床下: 判定の高さ、ダメージまでの秒数、0.5秒ごとのダメージ
+  bladeRun: 1.3, bladeFly: 1.2, bladeDash: 1.15, bladeReach: 3.6, bladeLunge: 6, // ブレードを持っている間の走る速さ、無重力の速さ、ダッシュの倍率、刃の届く距離、踏み込む距離
   streak: 8,                               // 軌道砲がもらえる連続撃墜数
 };
 const WEAPONS = [
   { name: 'アサルトライフル', mag: 30, reserve: Infinity, dmg: 27, rate: .085, spread: .022, pellets: 1, reload: 1.5, kick: .011, color: 0x6fe3ff, auto: true, zoom: 27, adsY: -.118 },
   { name: 'ショットガン', mag: 6, reserve: Infinity, dmg: 30, rate: .7, spread: .06, pellets: 9, reload: 1.8, kick: .06, color: 0xffb347, auto: false, zoom: 14, adsY: -.105 },
   { name: 'プラズマランチャー', mag: 3, reserve: 6, dmg: 320, rate: .8, spread: 0, pellets: 0, reload: 2, kick: .08, color: 0x8dff7a, auto: false, zoom: 18, adsY: -.15 },
+  { name: 'プラズマブレード', mag: Infinity, reserve: Infinity, dmg: 200, pvp: 150, rate: .42, reload: 1, kick: 0, color: 0xff4fc4, auto: true, zoom: 0, adsY: 0, blade: true },
 ];
+const blade = () => WEAPONS[G.weapon].blade, ads = () => mouse.r && !blade(); // ブレードはのぞき込まない
 const ENEMY = {
   soldier:{ hp: 100, r: .75, speed: 5.6, score: 100, range: 15, rate: 1.5, burst: 4, dmg: 7,  bolt: 48, color: 0xff5a36 },
   drone:  { hp: 70,  r: .85, speed: 7,   score: 80,  range: 15, rate: 1.8, burst: 1, dmg: 11, bolt: 30, color: 0xff4a3a },
@@ -61,7 +64,7 @@ const ENEMY = {
 
 // ───────── Blender で作った素材の読み込み ─────────
 // 素材の元データは blender フォルダ。assets/*.js は blender/pack.py が書き出す
-const MODELS = ['rifle', 'shotgun', 'launcher', 'soldier', 'drone', 'chaser', 'heavy', 'boss', 'rock0', 'rock1', 'rock2', 'stage'];
+const MODELS = ['rifle', 'shotgun', 'launcher', 'blade', 'soldier', 'drone', 'chaser', 'heavy', 'boss', 'rock0', 'rock1', 'rock2', 'stage'];
 const IMAGES = ['sky', 'stage_ao', 'stage_light', 'surf_color', 'surf_orm', 'surf_normal'];
 const models = {}, images = {};
 // blender/pack.py の pack_model で小さくしたモデルを、元の GLB に戻す
@@ -365,7 +368,7 @@ const SFX = {
   boom: (p, z) => at('boom', p, Math.min(1.15, .6 + z * .2), { ref: 30, rate: clamp(1.25 - z * .13, .7, 1.2) }),
   hurt: () => play('hurt', .55, { rev: 0 }), enemy: (p, r) => at('enemy', p, .75, { rate: r, ref: 24, foe: true, kind: '#ff7a4a' }),
   alarm: p => p ? at('alarm', p, .7, { ref: 35 }) : play('alarm', .28), grav: on => play(on ? 'zero' : 'land0', .6), well: p => at('well', p, .9, { jit: 0 }), beam: p => at('beam', p, 1.2, { ref: 45 }),
-  slide: () => play('slide', .4), swing: () => play('swing', .4), punch: () => play('punch', .7), dash: () => play('dash', .4), pad: () => play('pad', .5),
+  slide: () => play('slide', .4), swing: () => play('swing', .4), slash: () => play('slash', .55), slashHit: () => play('slashhit', .75), foeSlash: (p, m) => at('slash', p, m ? .4 : .9, { ref: 14, foe: !m, kind: '#ff4fc4' }), punch: () => play('punch', .7), dash: () => play('dash', .4), pad: () => play('pad', .5),
   step: v => play('step', v * .7, { jit: .08, rev: .5 }), foeStep: (p, v) => at('foestep', p, v, { jit: .08, ref: 10, foe: true, kind: '#7deeff' }), foeLand: (p, v) => at('land', p, v, { ref: 12, foe: true, kind: '#7deeff' }), foeJump: (p, v) => at('dash', p, v, { ref: 10, foe: true, kind: '#7deeff', rate: 1.25 }), foeReload: (p, v) => ['magout', 'magin', 'bolt'].forEach((n, i) => at(n, p, v, { ref: 8, foe: true, kind: '#7deeff', delay: [.1, .85, 1.25][i] })), jump: () => play('jump', .24), land: v => play('land', v),
   empty: () => play('empty', .4), draw: () => play('draw', .36), item: () => play('item', .4), wave: () => play('wave', .42), ui: () => play('ui', .25, { rev: 0, jit: 0 }),
   reload: (i, d) => { stopReload(); reloadSnd = (i === 1 ? [['shell', .12], ['shell', .3], ['shell', .48], ['shell', .64], ['pump', .8]] : i === 2 ? [['magout', .08], ['cell', .4], ['magin', .82]] : [['magout', .1], ['magin', .55], ['bolt', .8]]).map(([n, k]) => play(n, .42, { delay: d * k, rev: .4 })); },
@@ -416,14 +419,23 @@ function explode(p, color, size) {
 // ───────── 武器モデル ─────────
 const vm = new THREE.Group(); camera.add(vm); // 視野角を変えても武器の見た目の大きさが変わらないよう、描画時に縮尺を合わせる
 const VM_FOV = 64;
-const guns = ['rifle', 'shotgun', 'launcher'].map((n, i) => {
+const guns = ['rifle', 'shotgun', 'launcher', 'blade'].map((n, i) => {
   const g = new THREE.Group(), m = models[n]; g.add(m);
   m.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.receiveShadow = false;
-    if (o.material.name === 'glow') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[i].color).multiplyScalar(1.7) });
+    if (o.material.name === 'glow') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[i].color).lerp(new THREE.Color(0xffffff), i === 3 ? .5 : 0).multiplyScalar(1.7) });
     else if (o.material.name === 'dot') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, .35, .2) });
     else o.material.envMapIntensity = 1.3; });
   g.scale.setScalar(.8); g.visible = false; vm.add(g); return g;
 });
+// ブレードの光のにじみと、振った軌跡
+const glowGeo = (() => { const s = new THREE.Shape([[-.026, .13], [-.029, .3], [-.022, .5], [.004, .66], [.02, .7], [.0118, .4], [.0118, .17]].map(p => new THREE.Vector2(...p))); const g = new THREE.ShapeGeometry(s); return g.rotateY(-Math.PI / 2); })();
+const bladeGlow = [1.7, 2.6].map(k => { const m = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); m.scale.set(1, 1 + k * .015, k); m.position.y = -.006 * k; m.frustumCulled = false; guns[3].children[0].add(m); return m; });
+guns[3].rotation.order = 'YXZ';
+const trail = (() => {
+  const g = new THREE.RingGeometry(.3, .98, 40, 1, 0, 1.8), n = g.attributes.position.count, c = new Float32Array(n * 3), q = new THREE.Color(WEAPONS[3].color);
+  for (let i = 0; i < n; i++) { const k = (i % 41 / 40) ** 2 * (i > 40 ? 1 : .15); c.set([q.r * k, q.g * k, q.b * k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide })); m.frustumCulled = false; m.visible = false; m.rotation.order = 'YXZ'; vm.add(m); return m;
+})();
 const muzzleTex = (() => { // ふちがぼけた小さな光
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.22, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
@@ -581,7 +593,7 @@ function dmgNum(e, d, head) { // 与えたダメージを敵のそばに出す
   if (!S.dnum) return; let q = dnums.find(n => n.e === e && n.t > .55); if (!q) { q = dnums.length < 14 ? { el: $('dnums').appendChild(document.createElement('span')) } : dnums.reduce((a, b) => a.t < b.t ? a : b); if (!dnums.includes(q)) dnums.push(q); q.n = 0; q.p = e.m.position.clone(); q.x = rand(-14, 14); }
   q.e = e; q.n += Math.max(1, Math.round(d)); q.t = .8; q.el.textContent = q.n; q.el.className = head ? 'h' : '';
 }
-function damageEnemy(e, d, head, w = 0) { // w: 0〜2 は武器の番号、3 近接、4 重力グレネード、5 軌道砲(サーバーの確認に使う)
+function damageEnemy(e, d, head, w = 0) { // w: 0〜2 は武器の番号、3 近接、4 重力グレネード、5 軌道砲、6 ブレード(サーバーの確認に使う)
   if (e.net) { // 対戦相手には「当たった」と伝え、体力は相手側で減らす
     if (!e.alive || MP.over || mate(e.net)) return; dmgNum(e, d, head); G.hitT = .12; $('hit').style.color = head ? '#ffd23f' : '#fff'; e.flash = 1; head ? SFX.head() : SFX.hit();
     NET.send('hit', { d: Math.round(d), h: !!head, w }, e.net); return;
@@ -631,28 +643,28 @@ function movePlayer(dt) {
   const fx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), fz = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0), l = Math.hypot(fx, fz) || 1;
   const s = Math.sin(pl.yaw), c = Math.cos(pl.yaw), wx = (fx * c + fz * s) / l, wz = (-fx * s + fz * c) / l;
   const shift = keys.ShiftLeft || keys.ShiftRight, jump = keys.jump, crouchHit = keys.slide, dash = keys.dash; keys.jump = keys.slide = keys.dash = false;
-  G.sprint = shift && fz < 0 && !mouse.r && !mouse.l && !G.zero && G.slideT <= 0 && !pl.low;
+  G.sprint = shift && fz < 0 && !ads() && (!mouse.l || blade()) && !G.zero && G.slideT <= 0 && !pl.low;
   if (G.zero) { // 無重力:見ている方向へ飛ぶ
     tryStand(); G.slideT = 0; const cp = Math.cos(pl.pitch), sp = Math.sin(pl.pitch);
     v2.set((fx * c + fz * s * cp) / l, -fz * sp / l + (keys.Space ? .8 : 0) - (crouchKey() ? .8 : 0), (-fx * s + fz * c * cp) / l);
     if (v2.lengthSq() > 1) v2.normalize();
     if (dash && time - G.dashAt > .8) { // 押した方向へ一気に飛び出す。反対向きの勢いは消えるので、急な切り返しにも使える
-      G.dashAt = time; v3.copy(v2); if (v3.lengthSq() < .01) camera.getWorldDirection(v3); v3.normalize(); v.multiplyScalar(.25).addScaledVector(v3, CFG.zeroDash); burst(v1.set(p.x, p.y + .8, p.z), 0x6fc8ff, 14, 6, .14, .4); SFX.dash();
+      G.dashAt = time; v3.copy(v2); if (v3.lengthSq() < .01) camera.getWorldDirection(v3); v3.normalize(); v.multiplyScalar(.25).addScaledVector(v3, CFG.zeroDash * (blade() ? CFG.bladeDash : 1)); burst(v1.set(p.x, p.y + .8, p.z), 0x6fc8ff, 14, 6, .14, .4); SFX.dash();
     }
-    const drive = v2.lengthSq() > .01, top = shift && !mouse.r ? CFG.zeroBoost : mouse.r ? CFG.zeroSpeed * .7 : CFG.zeroSpeed;
+    const drive = v2.lengthSq() > .01, top = (shift && !ads() ? CFG.zeroBoost : ads() ? CFG.zeroSpeed * .7 : CFG.zeroSpeed) * (blade() ? CFG.bladeFly : 1);
     if (drive) { // 入力した向きの速度へ直接寄せる。横滑りが残らず、思った方向へ曲がれる
-      const fast = v.length(), want = v2.multiplyScalar(Math.max(top, time - G.dashAt < .35 ? Math.min(fast, CFG.zeroDash) : 0)), dl = v3.subVectors(want, v).length(); if (dl > 0) v.addScaledVector(v3, Math.min(1, CFG.zeroAccel * dt / dl));
+      const fast = v.length(), want = v2.multiplyScalar(Math.max(top, time - G.dashAt < .35 ? Math.min(fast, CFG.zeroDash * (blade() ? CFG.bladeDash : 1)) : 0)), dl = v3.subVectors(want, v).length(); if (dl > 0) v.addScaledVector(v3, Math.min(1, CFG.zeroAccel * dt / dl));
     } else v.multiplyScalar(Math.exp(-CFG.zeroBrake * dt));
     const r = Math.hypot(p.x, p.z); if (r > 58) { v.x -= p.x / r * (r - 58) * 8 * dt; v.z -= p.z / r * (r - 58) * 8 * dt; } // 遠くへ流されないようにする
     if (p.y > 28) v.y -= (p.y - 28) * 8 * dt; if (p.y < -8) v.y += (-8 - p.y) * 8 * dt;
   } else {
     const running = Math.hypot(v.x, v.z);
     if (crouchHit && G.ground && running > 7.5 && time - G.slideAt > 1) { // スライディング
-      G.slideT = CFG.slideTime; G.slideAt = time; const k = CFG.slide / running; v.x *= k; v.z *= k; SFX.slide();
+      G.slideT = CFG.slideTime; G.slideAt = time; const k = CFG.slide * (blade() ? CFG.bladeDash : 1) / running; v.x *= k; v.z *= k; SFX.slide();
     }
     if (G.slideT > 0) { G.slideT -= dt; const k = Math.exp(-(G.ground ? 1.1 : 0) * dt); v.x *= k; v.z *= k; }
     if (G.slideT > 0 || crouchKey()) { pl.low = true; pl.h = 1.1; } else tryStand();
-    let max = pl.low ? CFG.crouch : mouse.r ? CFG.walk * .65 : G.sprint ? CFG.sprint : CFG.walk;
+    let max = (pl.low ? CFG.crouch : ads() ? CFG.walk * .65 : G.sprint ? CFG.sprint : CFG.walk) * (blade() ? CFG.bladeRun : 1);
     if (G.slideT <= 0 && (G.ground || fx || fz)) {
       if (!G.ground) max = Math.max(max, Math.min(18, v.x * wx + v.z * wz)); // 空中では勢いを保つ
       const dx = wx * max - v.x, dz = wz * max - v.z, dl = Math.hypot(dx, dz), acc = (G.ground ? CFG.accelGround : CFG.accelAir) * dt;
@@ -663,7 +675,7 @@ function movePlayer(dt) {
       if (G.ground) { v.y = CFG.jump; G.ground = false; G.slideT = 0; SFX.jump(); }
       else if (G.boosts > 0) { G.boosts--; v.y = Math.max(v.y, 0) * .3 + CFG.boost; burst(v2.set(p.x, p.y, p.z), 0x6fc8ff, 14, 5, .14, .4); SFX.dash(); }
     }
-    if (dash && !G.ground && time - G.dashAt > 1) { G.dashAt = time; const f = fx || fz; v.x = (f ? wx : -s) * CFG.dashSpeed; v.z = (f ? wz : -c) * CFG.dashSpeed; v.y = Math.max(v.y, .8); SFX.dash(); }
+    if (dash && !G.ground && time - G.dashAt > 1) { G.dashAt = time; const f = fx || fz, q = CFG.dashSpeed * (blade() ? CFG.bladeDash : 1); v.x = (f ? wx : -s) * q; v.z = (f ? wz : -c) * q; v.y = Math.max(v.y, .8); SFX.dash(); }
     v.y -= G.grav * dt;
   }
 
@@ -694,7 +706,7 @@ function movePlayer(dt) {
 function selectWeapon(i) { if (i === G.weapon || !WEAPONS[i]) return; G.weapon = i; G.reload = 0; G.swap = .28; G.nextShot = Math.max(G.nextShot, time + .28); stopReload(); SFX.draw(); }
 function reload() { const w = WEAPONS[G.weapon]; if (G.reload > 0 || G.ammo[G.weapon] === w.mag || G.res[G.weapon] <= 0) return; G.reload = w.reload; SFX.reload(G.weapon, w.reload); if (MP.on) NET.send('act', 1); }
 function fire() {
-  const i = G.weapon, w = WEAPONS[i];
+  const i = G.weapon, w = WEAPONS[i]; if (w.blade) return slash();
   if (MP.over || time < G.nextShot || G.reload > 0 || G.spr > .45 || time - G.meleeAt < .35) return;
   if (G.ammo[i] <= 0) { if (G.res[i] > 0) reload(); else if (G.trigger) SFX.empty(); G.trigger = false; return; }
   if (!w.auto && !G.trigger) return; G.trigger = false;
@@ -785,7 +797,21 @@ function callStrike() {
   if (!G.strike || G.deadT > 0 || MP.over) return; const d = camera.getWorldDirection(V()), o = camera.position; let t = rayBoxes(o, d, 80); for (const e of enemies) t = Math.min(t, enemyHit(o, d, e).t);
   G.strike = 0; const p = o.clone().addScaledVector(d, t); addStrike(p, false); if (MP.on) NET.send('strike', { p: arr(p) }); banner('軌道砲 着弾まで 1 秒');
 }
+// ブレード: 近くの敵へ踏み込んで、前方をまとめて斬る。振り始めから 0.17 秒間、刃に触れた敵へ1回ずつ当たる
+const reachOf = (e, o, d) => { if (e.net && (!e.alive || mate(e.net))) return null; const q = v1.subVectors(e.m.position, o), l = Math.max(0, q.length() - e.T.r * .5), a = q.normalize().dot(d); return l <= CFG.bladeLunge && canSee(o, e.m.position) ? { l, a } : null; };
+function slash() {
+  const w = WEAPONS[3]; if (time < G.nextShot || G.swap > .1 || G.deadT > 0 || MP.over) return; G.trigger = false; G.nextShot = time + w.rate; G.slashAt = time; G.slashS = -(G.slashS || -1); G.slashT = .17; G.slashed = new Set(); G.slashTo = null; SFX.slash(); if (MP.on) { G.safeT = 0; NET.send('act', 2); }
+  const o = eyePos().clone(), d = camera.getWorldDirection(V()); let td = CFG.bladeLunge; for (const e of enemies) { const q = reachOf(e, o, d); if (q && q.l < td && q.a > .85) { td = q.l; G.slashTo = e; } }
+}
+function slashUpdate(dt) {
+  if (!(G.slashT > 0)) return; G.slashT -= dt; if (G.deadT > 0 || !blade()) { G.slashT = 0; return; }
+  const w = WEAPONS[3], o = eyePos().clone(), d = camera.getWorldDirection(V()), to = G.slashTo; let hit = null;
+  if (to && enemies.includes(to)) { const q = V().subVectors(to.m.position, o); if (!G.zero) q.y = 0; const l = q.length(); if (l > 1.7) { q.divideScalar(l); const n = pl.vel.dot(q); if (n < 19) pl.vel.addScaledVector(q, 19 - n); } }
+  for (const e of [...enemies]) { if (G.slashed.has(e)) continue; const q = reachOf(e, o, d); if (!q || q.l > CFG.bladeReach || (q.a < .5 && q.l > 1)) continue; G.slashed.add(e); hit = e.m.position.clone(); burst(hit, w.color, 14, 7, .1, .35); e.vel.addScaledVector(d, 4); damageEnemy(e, MP.on ? w.pvp : w.dmg, false, 6); }
+  if (hit) { SFX.slashHit(); flash(hit, w.color, 30); shake = Math.max(shake, .2); }
+}
 function melee() {
+  if (blade()) return slash();
   if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.9;
   for (const e of enemies) { v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && v1.normalize().dot(d) > .55 && canSee(o, e.m.position)) { bd = l; best = e; } }
   if (best) { pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
@@ -805,7 +831,7 @@ function rocketBlast(r) {
 // ───────── 1フレームの更新 ─────────
 function update(dt) {
   time += dt;
-  updateGravity(dt); if (MP.on) mpUpdate(dt); updateUnder(dt); if (state !== 'play') return; if (!(G.deadT > 0) && !MP.over) { const n = clamp(Math.ceil(pl.vel.length() * dt / .4), 1, 5); for (let i = 0; i < n; i++) movePlayer(dt / n); } /* 速いときも壁を抜けない */ updateGadgets(dt);
+  updateGravity(dt); if (MP.on) mpUpdate(dt); updateUnder(dt); if (state !== 'play') return; if (!(G.deadT > 0) && !MP.over) { const n = clamp(Math.ceil(pl.vel.length() * dt / .4), 1, 5); for (let i = 0; i < n; i++) movePlayer(dt / n); } /* 速いときも壁を抜けない */ slashUpdate(dt); updateGadgets(dt);
   G.spr += ((G.sprint ? 1 : 0) - G.spr) * (1 - Math.exp(-13 * dt));
   // 武器
   const w = WEAPONS[G.weapon];
@@ -866,18 +892,27 @@ function placeCamera(dt) {
   const sp = Math.hypot(pl.vel.x, pl.vel.z); if (G.ground) { const a = Math.floor(G.bob * 1.6 / Math.PI / 2 + .25); G.bob += sp * dt * 1.15; if (state === 'play' && !(G.deadT > 0) && G.slideT <= 0 && sp > 1.5 && Math.floor(G.bob * 1.6 / Math.PI / 2 + .25) !== a) SFX.step(pl.low ? .1 : G.sprint ? .34 : .22); }
   camera.position.set(pl.pos.x, pl.pos.y + G.eyeH - G.stepUp + Math.sin(G.bob * 1.6) * .028 * Math.min(1, sp / 8), pl.pos.z);
   camera.rotation.set(pl.pitch + rand(-1, 1) * shake * .03, pl.yaw + rand(-1, 1) * shake * .03, G.tilt + rand(-1, 1) * shake * .03);
-  G.zoom += ((mouse.r ? 1 : 0) - G.zoom) * (1 - Math.exp(-19 * dt));
+  G.zoom += ((ads() ? 1 : 0) - G.zoom) * (1 - Math.exp(-19 * dt));
   const fov = vfov() * (1 - G.zoom * WEAPONS[G.weapon].zoom / 78) + G.spr * 4 + (time - G.dashAt < .2 ? 6 : 0); if (Math.abs(fov - camera.fov) > .05) { camera.fov += (fov - camera.fov) * (1 - Math.exp(-18 * dt)); camera.updateProjectionMatrix(); }
   const vk = tanHalf(camera.fov) / tanHalf(VM_FOV); vm.scale.set(vk, vk, 1);
   sky.position.copy(camera.position);
   const rl = G.reload > 0 ? Math.sin(Math.PI * (1 - G.reload / WEAPONS[G.weapon].reload)) : 0;
+  trail.visible = false;
   guns.forEach((g, i) => {
     g.visible = i === G.weapon && state !== 'menu' && !(G.deadT > 0); if (!g.visible) return;
+    if (i === 3) return drawBlade(g);
     const z = G.zoom, ml = clamp(1 - (time - G.meleeAt) / .32, 0, 1), ms = Math.sin(ml * Math.PI), bob = 1 - z * .85, run = G.spr;
     g.position.set((.2 + Math.cos(G.bob * .8) * (.008 + run * .03)) * (1 - z) - run * .05, -.19 * (1 - z) + WEAPONS[i].adsY * .8 * z - rl * .14 - G.swap * .8 - run * .05 + Math.sin(G.bob * 1.6) * (.006 + run * .012) * bob, -.5 - z * .06 + G.recoil * (.07 - z * .04) - ms * .3);
     g.rotation.set(G.recoil * .09 * (1 - z * .9) - rl * .7 - run * .25, run * .7 + ms * 1, rl * .35 + ms * .5);
   });
   muzzle.position.set(.2 - G.zoom * .2, -.15 + G.zoom * .04, -.95);
+}
+
+function drawBlade(g) { // 構えと振り。左右交互に振る
+  const t = time - (G.slashAt ?? -9), s = G.slashS || 1, w = clamp(t / .04, 0, 1) * (1 - clamp((t - .2) / .2, 0, 1)) ** 2, p = 1 - (1 - clamp(t / .2, 0, 1)) ** 2.2, run = G.spr, mix = (a, b) => a + (b - a) * w, yaw = .08 + s * (-.72 + p * 1.44); // w: 振りの姿勢の強さ、p: 振りの進み
+  g.position.set(mix(.25 + Math.cos(G.bob * .8) * (.008 + run * .03), s * (.18 - p * .36) + .06), mix(-.27 - G.swap * .9 - run * .02 + Math.sin(G.bob * 1.6) * (.006 + run * .014), -.2 + s * (.03 - p * .06)), mix(-.52, -.5));
+  g.rotation.set(mix(-.5 - run * .35, -1.42), mix(.12, yaw), mix(.42 + run * .25, 0)); g.children[0].rotation.y = mix(0, 1.35); // 腕はいつも右側から出す
+  if (t < .3) { trail.visible = true; trail.position.set(0, -.17, -.3); trail.rotation.set(-Math.PI / 2 + .1, 0, 0); trail.scale.set(s, 1, 1); trail.rotation.z = 0; const a = yaw * s + Math.PI / 2 - 1.8; trail.rotation.set(-Math.PI / 2 + .1, a * s, s * .12); trail.material.opacity = clamp(t / .05, 0, 1) * (1 - clamp((t - .1) / .2, 0, 1)) * .6; }
 }
 
 // ───────── 画面表示 ─────────
@@ -906,7 +941,7 @@ function hud(dt) {
   $('hp').textContent = Math.ceil(G.hp);
   $('score').textContent = MP.on ? (MP.players.get(NET.id)?.k ?? 0) : G.score.toLocaleString(); $('combo').textContent = G.combo > 1 ? `${G.combo} 連続 ×${G.combo}` : '';
   $('wave').textContent = MP.on ? mpTop() : G.wave ? `ウェーブ ${G.wave}` : ''; $('left').textContent = MP.on ? mpClock() : G.breakT > 0 ? `次の襲来まで ${Math.ceil(G.breakT)} 秒` : `残り ${enemies.length + G.queue.length} 機`;
-  $('wname').textContent = w.name; $('ammo').textContent = G.ammo[G.weapon]; $('mag').className = G.reload > 0 ? 're' : G.ammo[G.weapon] <= w.mag * .25 ? 'low' : ''; $('mag').style.setProperty('--n', w.mag); $('b-mag').style.width = pc(G.reload > 0 ? 1 - G.reload / w.reload : G.ammo[G.weapon] / w.mag); $('reserve').textContent = '/ ' + (w.reserve === Infinity ? '∞' : G.res[G.weapon]);
+  $('wname').textContent = w.name; $('ammo').textContent = w.blade ? '−' : G.ammo[G.weapon]; $('mag').className = G.reload > 0 ? 're' : !w.blade && G.ammo[G.weapon] <= w.mag * .25 ? 'low' : ''; $('mag').style.setProperty('--n', w.blade ? 1 : w.mag); $('b-mag').style.width = pc(G.reload > 0 ? 1 - G.reload / w.reload : w.blade ? 1 : G.ammo[G.weapon] / w.mag); $('reserve').textContent = w.blade ? '速度アップ中' : '/ ' + (w.reserve === Infinity ? '∞' : G.res[G.weapon]);
   const slots = WEAPONS.map((q, i) => i === G.weapon ? `<b>${i + 1}</b>` : i + 1).join('  '); if ($('slots').innerHTML !== slots) $('slots').innerHTML = slots;
   { const q = Math.round((G.recoil * 9 + (G.weapon === 1 ? 9 : 0) - G.zoom * 3) * 2) / 2; if (q !== crossAt) { crossAt = q; drawCross(document.getElementById('cross'), S.x, q); } }
   for (const q of dnums) { q.t -= dt; const on = q.t > 0 && (dnumV.copy(q.p).setY(q.p.y + .9 + (.8 - q.t) * .7).project(camera), dnumV.z < 1); q.el.style.opacity = on ? clamp(q.t * 3, 0, 1) : 0; if (on) q.el.style.transform = `translate(${((dnumV.x + 1) * innerWidth / 2 + q.x).toFixed(1)}px,${((1 - dnumV.y) * innerHeight / 2).toFixed(1)}px)`; }
@@ -973,7 +1008,7 @@ view.addEventListener('mousedown', e => {
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2 && !S.adsT) mouse.r = false; if (e.button === 1 || e.button > 2) { e.preventDefault(); const k = realKey('Mouse' + e.button); if (k) keys[k] = false; } });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (state === 'play') selectWeapon((G.weapon + (e.deltaY > 0 ? 1 : 2)) % 3); }, { passive: true });
+addEventListener('wheel', e => { if (state === 'play') selectWeapon((G.weapon + (e.deltaY > 0 ? 1 : 3)) % 4); }, { passive: true });
 const crouchKey = () => keys.KeyC || keys.ControlLeft || keys.ControlRight || (!G.zero && keys.stay); // stay: 切り替え式のしゃがみ
 addEventListener('beforeunload', e => { if (state === 'play' && !MP.menu) { e.preventDefault(); e.returnValue = ''; } }); // Ctrl+W で誤って閉じるのを防ぐ
 addEventListener('keydown', e => {
@@ -989,7 +1024,7 @@ function press(code, repeat) {
   if (c === 'KeyC' || c.startsWith('Control')) { keys.slide = true; if (S.crT) { keys.stay = !keys.stay && !G.sprint && !G.zero; } }
   if (c === 'Space') { keys.jump = true; keys.stay = false; } if (shift) { keys.dash = true; keys.stay = false; if (S.adsT) mouse.r = false; }
   if (c === 'KeyG') throwNade(); if (c === 'KeyF') callStrike(); if (c === 'KeyV') melee(); if (c === 'KeyR') reload();
-  if (/^Digit[123]$/.test(c)) selectWeapon(+c[5] - 1);
+  if (/^Digit[1234]$/.test(c)) selectWeapon(+c[5] - 1);
 }
 addEventListener('keyup', e => { if (e.code === 'Tab' && !MP.over) $('board').hidden = true; const k = realKey(e.code); if (k) keys[k] = false; });
 $('go').addEventListener('click', begin);
@@ -1123,7 +1158,8 @@ function mpAvatar(id) { // 相手の姿
   let e = enemies.find(q => q.net === id); if (e) return e;
   const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
   m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.emissive.set(T.color); o.material.emissiveIntensity = mate(id) ? .17 : .075; } }); // 日陰でも見え、人ごとに色が違うようにする
-  e = { type: 'soldier', T, m, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, shotAt: -9, low: 0 }; enemies.push(e); return e;
+  const sw = new THREE.Group(); for (const [k, c] of [[1, 2.2], [2.4, .35]]) { const q = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(c), transparent: k > 1, blending: k > 1 ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: k === 1, side: THREE.DoubleSide })); q.scale.set(1, 1.5, 1.5 * k); sw.add(q); const r = q.clone(); r.rotation.y = Math.PI / 2; r.scale.z *= .35; sw.add(r); } sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
+  e = { type: 'soldier', T, m, sw, slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, shotAt: -9, low: 0 }; enemies.push(e); return e;
 }
 function mpRemove(id) { const i = enemies.findIndex(e => e.net === id); if (i >= 0) { scene.remove(enemies[i].m); enemies.splice(i, 1); } }
 const TEAM_SPAWN = [[0, 0, 28], [24, 3.2, 21], [-24, 3.2, 21]];
@@ -1183,7 +1219,7 @@ function nameTag(e) { // 味方の名前は壁ごしでも見える
 }
 function mpUpdate(dt) {
   if (G.deadT > 0) { G.deadT -= dt; $('dead-t').textContent = Math.max(1, Math.ceil(G.deadT)); if (G.deadT <= 0 && !MP.over) mpSpawn(); }
-  if ((sendT -= dt) <= 0) { sendT = 1 / 20; NET.send('p', [...arr(pl.pos), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), (G.ground ? 1 : 0) | (pl.low ? 2 : 0) | (G.deadT > 0 ? 0 : 4)], 0, true); }
+  if ((sendT -= dt) <= 0) { sendT = 1 / 20; NET.send('p', [...arr(pl.pos), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), (G.ground ? 1 : 0) | (pl.low ? 2 : 0) | (G.deadT > 0 ? 0 : 4) | (blade() ? 8 : 0)], 0, true); }
   if (NET.host && !MP.over) { if ((syncT -= dt) <= 0) { syncT = 2; mpSync(); } if (mpLeft() <= 0) mpFinish(); }
   if (NET.host && !MP.over) for (const b of MP.bots) { botUpdate(b, dt); if (MP.over) break; }
   const now = performance.now() - 130; let aim = '', aimMate = false; tagUsed = 0; // 0.13秒前の位置を、前後の記録からなめらかに求める
@@ -1194,6 +1230,7 @@ function mpUpdate(dt) {
     const old = e.m.position, x = old.x, z = old.z; e.low += ((q.f & 2 ? 1 : 0) - e.low) * (1 - Math.exp(-14 * dt)); old.set(pos.x, pos.y + 1.1 - e.low * .45, pos.z); e.m.rotation.set(0, p.y + dy * k + Math.PI, 0); const sp = Math.min(14, Math.hypot(old.x - x, old.z - z) / Math.max(dt, .001));
     e.sp = (e.sp || 0) + (sp - (e.sp || 0)) * (1 - Math.exp(-10 * dt)); e.ph += e.sp * dt * 1.5; const [a, c, sa, sc] = e.m.userData.legs, amp = Math.min(.8, e.sp * .11) * (1 - e.low), w = e.ph * 1.4, L = e.low;
     if (q.f & 1) { a.rotation.x = Math.sin(w) * amp - amp * .15 - L * 1.3; c.rotation.x = -Math.sin(w) * amp - amp * .15 - L * .5; sa.rotation.x = Math.max(0, Math.cos(w)) * amp * 1.5 + .08 + L * 1.5; sc.rotation.x = Math.max(0, -Math.cos(w)) * amp * 1.5 + .08 + L * 1.7; } else { a.rotation.x = -.55; c.rotation.x = -.1; sa.rotation.x = .9; sc.rotation.x = .6; }
+    if (e.sw.visible = !!(q.f & 8)) { const s = clamp((time - e.slashAt) / .24, 0, 1), on = s < 1 ? 1 : 0; e.sw.rotation.set(on ? 1.4 : .7, on ? 1.2 - s * 2.4 : 0, 0); }
     e.flash = Math.max(0, e.flash - dt * 7); e.m.userData.eye.color.set(e.T.color).multiplyScalar(2.4 + e.flash * 5); e.m.updateMatrixWorld();
     if (e.alive) { const h = enemyHit(camera.position, v1, e).t; if (h < near_) { near_ = h; aim = nameOf(e.net); aimMate = mate(e.net); } if (mate(e.net)) nameTag(e); }
   }
@@ -1284,7 +1321,7 @@ Object.assign(NET.handlers, {
   end(d, f) { if (f === 1 && MP.on) mpEnd(); },
   p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
   shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; e.shotAt = time; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
-  act(d, f) { const e = enemies.find(q => q.net === f); if (MP.on && e?.alive && d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); },
+  act(d, f) { const e = enemies.find(q => q.net === f); if (!MP.on || !e?.alive) return; if (d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); if (d === 2) { e.slashAt = time; SFX.foeSlash(e.m.position, mate(f)); } },
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
   fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
   die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
