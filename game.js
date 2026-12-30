@@ -307,6 +307,7 @@ function at(n, p, v = 1, o) { // 場所のある音。左右の向きと、遠�
   if (!ac) return; sndD.copy(p).sub(camera.position); const d = sndD.length(), side = d > .6 ? (sndD.x * Math.cos(pl.yaw) - sndD.z * Math.sin(pl.yaw)) / d : 0;
   return SOUND.play(n, { v: v * near(p) ** 1.6, pan: side * .8 * Math.min(1, d / 4), cut: 20000 * Math.exp(-d / 32), ...o });
 }
+const safe = f => (...a) => { try { return f(...a); } catch (e) { console.error('音を鳴らせません', e); } }; // 音の失敗でゲームを止めない
 const GUNS = ['rifle', 'shotgun', 'launcher']; let reloadSnd = [];
 const stopReload = () => { for (const s of reloadSnd) try { s?.stop(); } catch {} reloadSnd = []; };
 const SFX = {
@@ -322,6 +323,7 @@ const SFX = {
   empty: () => play('empty', .4), draw: () => play('draw', .36), item: () => play('item', .4), wave: () => play('wave', .42), ui: () => play('ui', .25, { rev: 0, jit: 0 }),
   reload: (i, d) => { stopReload(); reloadSnd = (i === 1 ? [['shell', .12], ['shell', .3], ['shell', .48], ['shell', .64], ['pump', .8]] : i === 2 ? [['magout', .08], ['cell', .4], ['magin', .82]] : [['magout', .1], ['magin', .55], ['bolt', .8]]).map(([n, k]) => play(n, .42, { delay: d * k, rev: .4 })); },
 };
+for (const k in SFX) SFX[k] = Array.isArray(SFX[k]) ? SFX[k].map(safe) : safe(SFX[k]);
 const near = p => clamp(1 - p.distanceTo(pl.pos) / 75, .08, 1);
 
 // ───────── エフェクト ─────────
@@ -874,8 +876,9 @@ function showMenu(title, lead, btn) { $('title').textContent = title; $('lead').
 function pause() { if (state !== 'play') return; if (MP.on) { mpMenu(true); return; } state = 'pause'; clearInput(); if (document.pointerLockElement) document.exitPointerLock(); showMenu('一時停止', `ウェーブ ${G.wave}、スコア ${G.score.toLocaleString()}`, '続ける'); }
 function gameOver() {
   state = 'over'; clearInput(); const rec = G.score > store.get('best', 0); if (rec) store.set('best', G.score);
-  if (document.pointerLockElement) document.exitPointerLock(); SFX.boom(1);
+  if (document.pointerLockElement) document.exitPointerLock();
   setTimeout(() => { if (state === 'over') showMenu('ゲームオーバー', `ウェーブ ${G.wave}、撃墜 ${G.kills}、スコア ${G.score.toLocaleString()}${rec ? '(自己ベスト更新)' : ''}`, 'もう一度'); }, 900);
+  play('boom', .6);
 }
 function showBest() { const b = store.get('best', 0); $('best').textContent = b ? `自己ベスト ${b.toLocaleString()}` : ''; }
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pause(); });
@@ -901,7 +904,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape') { pause(); return; }
   if (e.code === 'Tab' && MP.on) { e.preventDefault(); $('board').hidden = false; mpBoard(); return; }
   if (['Space', 'Tab'].includes(e.code) || e.ctrlKey) e.preventDefault(); // Ctrl を押しながらの操作でブラウザの機能を動かさない
-  if (e.repeat) return;
+  if (e.repeat) { keys[e.code] = true; return; }
   keys[e.code] = true;
   if (e.code === 'Space') keys.jump = true; if (e.code === 'KeyC' || e.code.startsWith('Control')) keys.slide = true; if (e.code === 'KeyG') throwNade(); if (e.code === 'KeyF') callStrike(); if (e.code === 'KeyV') melee(); if (e.code.startsWith('Shift')) keys.dash = true; if (e.code === 'KeyR') reload();
   if (/^Digit[123]$/.test(e.code)) selectWeapon(+e.code[5] - 1);
@@ -964,7 +967,7 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
 
 // ───────── 友達との対戦 ─────────
 // 各自が自分の動きと体力を受け持ち、当たり判定は撃った側で行う。部屋の主が得点と時間の基準になる
-const SPAWNS = [[0, 0, 28], [0, 0, -28], [28, 0, 10], [-28, 0, -10], [24, 3.2, 21], [-24, 3.2, -21], [24, 3.2, -21], [-24, 3.2, 21], [12, 0, 12], [-12, 0, -12], [46, 5, 3], [-46, 5, -3]];
+const SPAWNS = [[0, 0, 28], [0, 0, -28], [28, 0, 10], [-28, 0, -10], [24, 3.2, 21], [-24, 3.2, -21], [24, 3.2, -21], [-24, 3.2, 21], [12, 0, 12], [-12, 0, -12], [46, 5, -3], [-46, 5, -3]];
 const COLORS = [0xff5a36, 0x3fc8ff, 0xffc52e, 0x7dff5c, 0xd06bff, 0xff6fb5, 0xffffff, 0x35ffd0];
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`).slice(0, 60);
 const cleanName = t => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 12) || 'プレイヤー';
@@ -986,7 +989,7 @@ function mpSpawn(first) {
   const foes = enemies.filter(e => e.alive && !mate(e.net)).map(e => e.m.position); let best = SPAWNS[0], bd = -1;
   for (const q of SPAWNS) { const d = foes.length ? Math.min(...foes.map(p => Math.hypot(p.x - q[0], p.z - q[2]))) + rand(8) : rand(); if (d > bd) { bd = d; best = q; } }
   best = (first && firstSpawn(NET.id)) || best; pl.pos.set(...best); pl.vel.set(0, 0, 0); pl.yaw = Math.atan2(best[0], best[2]); pl.pitch = 0; pl.low = false; pl.h = 1.75;
-  Object.assign(G, { hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, nades: 1, reload: 0, slideT: 0, streak: 0, strike: 0, ammo: WEAPONS.map(w => w.mag), res: WEAPONS.map(w => w.reserve === Infinity ? Infinity : 3) }); clearInput(); $('dead').hidden = true;
+  Object.assign(G, { hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, nades: 1, reload: 0, slideT: 0, streak: 0, strike: 0, ammo: WEAPONS.map(w => w.mag), res: WEAPONS.map(w => w.reserve === Infinity ? Infinity : 3) }); if (first) clearInput(); G.trigger = false; $('dead').hidden = true;
 }
 function mpStart(elapsed, o) { if (o) { PVP.goal = clamp(o.goal | 0, 1, 99) || 20; PVP.minutes = clamp(o.min | 0, 1, 60) || 10; MP.size = clamp(o.size | 0, 0, 3); }
   // 試合開始(途中参加もここから)
@@ -1000,7 +1003,7 @@ function mpMenu(open) {
   if (open) { clearInput(); if (document.pointerLockElement) document.exitPointerLock(); $('p-main').hidden = $('p-set').hidden = true; $('p-net').hidden = false; mpRoom(); } else { clearInput(); lock(); }
 }
 function mpDie(by, head) {
-  stopReload();  G.deadT = PVP.respawn; G.streak = 0; clearInput(); NET.send('die', { by, h: head, p: arr(pl.pos), v: arr(pl.vel) }); mpScore(NET.id, by, head);
+  stopReload();  G.deadT = PVP.respawn; G.streak = 0; keys.jump = keys.slide = keys.dash = false; /* 押したままのキーは残し、復活後すぐ動けるようにする */ NET.send('die', { by, h: head, p: arr(pl.pos), v: arr(pl.vel) }); mpScore(NET.id, by, head);
   $('dead').hidden = false; $('dead-by').textContent = by && by !== NET.id ? `${nameOf(by)} に倒された` : '力尽きた';
 }
 function mpScore(dead, by, head) {
