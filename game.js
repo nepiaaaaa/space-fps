@@ -48,7 +48,7 @@ const CFG = {
 };
 const WEAPONS = [
   { name: 'アサルトライフル', mag: 30, reserve: Infinity, dmg: 27, rate: .085, spread: .022, pellets: 1, reload: 1.5, kick: .011, color: 0x6fe3ff, auto: true, zoom: 27, adsY: -.118 },
-  { name: 'ショットガン', mag: 6, reserve: Infinity, dmg: 19, rate: .7, spread: .06, pellets: 9, reload: 1.8, kick: .06, color: 0xffb347, auto: false, zoom: 14, adsY: -.105 },
+  { name: 'ショットガン', mag: 6, reserve: Infinity, dmg: 30, rate: .7, spread: .06, pellets: 9, reload: 1.8, kick: .06, color: 0xffb347, auto: false, zoom: 14, adsY: -.105 },
   { name: 'プラズマランチャー', mag: 3, reserve: 6, dmg: 320, rate: .8, spread: 0, pellets: 0, reload: 2, kick: .08, color: 0x8dff7a, auto: false, zoom: 18, adsY: -.15 },
 ];
 const ENEMY = {
@@ -439,7 +439,7 @@ let G = {};
 // 友達対戦の状態。NET は通信(net.js)、MP は試合
 const NET = window.FPSNet, MP = { on: false, menu: false, t0: 0, players: new Map(), over: false, solo: false, bots: [], size: 0, score: [0, 0], busy: false }; // size: 1チームの人数(0 は個人戦)
 const teamOf = id => MP.players.get(id)?.t ?? -1, mates = (a, b) => MP.size > 0 && a !== b && teamOf(a) >= 0 && teamOf(a) === teamOf(b), mate = id => mates(NET.id, id);
-const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 1.5, streak: 5, scale: [.82, .68, .36] }; // scale: 武器ごとの対人ダメージ倍率
+const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 1.5, streak: 5, scale: [.82, .74, .36] }; // scale: 武器ごとの対人ダメージ倍率
 const pv = i => MP.on ? PVP.scale[i] : 1, arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function reset() {
   for (const a of [enemies, bolts, rockets, items, grens, wells, corpses, strikes]) { a.forEach(e => scene.remove(e.m)); a.length = 0; }
@@ -713,7 +713,7 @@ function fire() {
     for (const e of enemies) { if (e.net && mate(e.net)) continue; const q = enemyHit(o, d, e); if (q.t < t) { t = q.t; hit = e; head = q.head; } }
     if (head) heads.add(hit);
     const end = o.clone().addScaledVector(d, t); beam(mz.clone().lerp(end, Math.min(.5, 1.6 / t)), end, w.color, .55); ends.push(arr(end));
-    if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1.35 - t / 38, .25, 1) : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
+    if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1 - (t - 6) / 17.5, .08, 1) /* 散弾は6mまで最大、22mでほぼ無力 */ : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
     else if (t < 199) burst(end, w.color, 4, 4, .08, .3);
   }
   if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e)); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
