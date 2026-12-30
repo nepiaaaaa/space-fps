@@ -127,12 +127,40 @@ const FOVS = {
 };
 const FOV_K = { h: 1, h43: 4 / 3, v: 16 / 9 }, RAD = Math.PI / 360;
 const fovToH = (g, v) => 2 * Math.atan(Math.tan(v * RAD) * FOV_K[FOVS[g].base]) / RAD / 2, fovFromH = (g, h) => 2 * Math.atan(Math.tan(h * RAD) / FOV_K[FOVS[g].base]) / RAD / 2;
-const S = Object.assign({ fgame: 'raw', game: 'cod', val: 5, dpi: 800, trim: 1, ads: 1, fov: 100, preset: 'high', fps: false, vol: .5, foe: 1, ear: 'hp', sview: false, xcol: '#e9fbff', xsize: 8, xdot: false, dnum: true, adsT: false, crT: false, bind: {} }, PRESETS.high);
+const S = Object.assign({ fgame: 'raw', game: 'cod', val: 5, dpi: 800, trim: 1, ads: 1, fov: 100, preset: 'high', fps: false, vol: .5, foe: 1, ear: 'hp', sview: false, dnum: true, adsT: false, crT: false, bind: {} }, PRESETS.high);
 try { Object.assign(S, JSON.parse(localStorage.getItem('spacefps.settings') || '{}')); } catch {}
 if (!GAMES[S.game]) S.game = 'cod';
 if (!FOVS[S.fgame]) S.fgame = 'raw';
 if (!(S.fval > 0)) S.fval = +fovFromH(S.fgame, S.fov).toFixed(1); S.fov = fovToH(S.fgame, S.fval);
-if (!S.bind || typeof S.bind !== 'object') S.bind = {}; if (!/^#[0-9a-f]{6}$/i.test(S.xcol)) S.xcol = '#e9fbff';
+if (!S.bind || typeof S.bind !== 'object') S.bind = {};
+// ───────── 照準 ─────────
+// m: 'p' 部品で作る / 'd' 点で描く。px は 25×25 マスの色番号(0 は空き、1 は選んだ色、2〜8 は XPAL)
+const XN = 25, XPAL = ['', '', '#ffffff', '#ff4a4a', '#ffb347', '#ffe94a', '#3dff7a', '#3fd8ff', '#ff5df2'];
+const XDEF = { m: 'p', c: '#e9fbff', o: 1, ll: 8, lw: 8, t: 2, g: 5, up: 1, dn: 1, lf: 1, rt: 1, r: 0, ol: 1, dot: 0, cr: 0, ct: 2, dyn: 1, ps: 2, px: '' };
+const XLIM = { o: [.1, 1], ll: [0, 40], lw: [0, 40], t: [1, 10], g: [0, 40], up: [0, 1], dn: [0, 1], lf: [0, 1], rt: [0, 1], r: [0, 90], ol: [0, 3], dot: [0, 16], cr: [0, 50], ct: [1, 8], dyn: [0, 1], ps: [1, 5] };
+function cleanCross(x) { // 保存や友達のコードから来た値を、使える範囲に直す
+  const q = { ...XDEF }; if (!x || typeof x !== 'object') return q; q.m = x.m === 'd' ? 'd' : 'p'; if (/^#[0-9a-f]{6}$/i.test(x.c)) q.c = x.c;
+  for (const k in XLIM) if (Number.isFinite(x[k])) q[k] = Math.min(XLIM[k][1], Math.max(XLIM[k][0], x[k])); if (typeof x.px === 'string' && x.px.length === XN * XN && /^[0-8]+$/.test(x.px)) q.px = x.px; return q;
+}
+if (!S.x) S.x = { c: S.xcol, ll: S.xsize, lw: S.xsize, dot: S.xdot ? 3 : 0 }; S.x = cleanCross(S.x); delete S.xcol; delete S.xsize; delete S.xdot;
+function drawCross(cv, x, extra = 0, zoom = 1) { // 真ん中に描く。extra: 撃ったときなどの広がり
+  const w = cv.clientWidth || 260, k = Math.max(1, window.devicePixelRatio || 1), n = Math.round(w * k); if (cv.width !== n) cv.width = cv.height = n;
+  const c = cv.getContext('2d'), z = k * zoom, mid = Math.round(n / 2), R = []; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, n, n); c.globalAlpha = 1; const px = v => Math.round(v * z);
+  if (x.m === 'd') { const s = Math.max(1, px(x.ps)), o = mid - Math.floor(XN * s / 2); for (let i = 0; i < x.px.length; i++) { const q = +x.px[i]; if (q) R.push([o + i % XN * s, o + Math.floor(i / XN) * s, s, s, q === 1 ? x.c : XPAL[q]]); } }
+  else {
+    const t = Math.max(1, px(x.t)), h = Math.floor(t / 2), g = px(x.g + (x.dyn ? extra : 0)), v = px(x.ll), l = px(x.lw), d = px(x.dot), e = t % 2;
+    if (v) { if (x.up) R.push([-h, -g - v, t, v, x.c]); if (x.dn) R.push([-h, g + e, t, v, x.c]); } if (l) { if (x.lf) R.push([-g - l, -h, l, t, x.c]); if (x.rt) R.push([g + e, -h, l, t, x.c]); }
+    c.translate(mid, mid); if (x.r) c.rotate(x.r * Math.PI / 180); if (d) R.push([-Math.floor(d / 2), -Math.floor(d / 2), d, d, x.c]);
+  }
+  const ol = x.ol ? Math.max(1, px(x.ol)) : 0, ring = x.m === 'p' && x.cr > 0; c.fillStyle = c.strokeStyle = '#000';
+  if (ol) { for (const q of R) c.fillRect(q[0] - ol, q[1] - ol, q[2] + ol * 2, q[3] + ol * 2); if (ring) { c.lineWidth = px(x.ct) + ol * 2; c.beginPath(); c.arc(0, 0, px(x.cr + (x.dyn ? extra : 0)), 0, 7); c.stroke(); } }
+  if (ring) { c.strokeStyle = x.c; c.lineWidth = Math.max(1, px(x.ct)); c.beginPath(); c.arc(0, 0, px(x.cr + (x.dyn ? extra : 0)), 0, 7); c.stroke(); }
+  for (const q of R) { c.fillStyle = q[4]; c.fillRect(q[0], q[1], q[2], q[3]); }
+}
+const crossCode = x => { const { px, ...o } = x; if (x.m === 'd') o.p = px.replace(/(.)\1{2,}/g, (m, a) => 'abcdefghi'[a] + m.length + '.'); return 'XH1-' + btoa(JSON.stringify(o)); };
+function readCross(t) { // 壊れたコードなら null
+  try { t = t.trim(); if (!t.startsWith('XH1-') || t.length > 4000) return null; const o = JSON.parse(atob(t.slice(4))); if (typeof o.p === 'string') o.px = o.p.replace(/([a-i])(\d{1,3})\./g, (m, a, n) => String('abcdefghi'.indexOf(a)).repeat(Math.min(+n, XN * XN))); return cleanCross(o); } catch { return null; }
+}
 const saveSettings = () => { try { localStorage.setItem('spacefps.settings', JSON.stringify(S)); } catch {} };
 const degPerCount = () => S.game === 'cm' ? 360 * 2.54 / (S.dpi * S.val) : S.val * GAMES[S.game].deg; // 1カウントあたりの角度
 const cm360 = () => 360 * 2.54 / (S.dpi * degPerCount());
@@ -678,7 +706,7 @@ function fire() {
   }
   const total = new Map(), heads = new Set();
   for (let n = 0; n < w.pellets; n++) {
-    const sp = w.spread * (mouse.r ? (w.auto ? .08 : .5) : G.ground ? 1 : 1.5) + (mouse.r ? .3 : 1) * (w.auto ? G.recoil * .006 : 0);
+    const sp = w.spread * (mouse.r ? (w.auto ? .08 : .5) : G.ground ? 1 : 1.15) + (mouse.r ? .3 : 1) * (w.auto ? G.recoil * .006 : 0);
     const d = base.clone().add(V().randomDirection().multiplyScalar(sp * Math.sqrt(rand()))).normalize();
     let t = rayBoxes(o, d, 200), hit = null, head = false;
     for (const e of enemies) { if (e.net && mate(e.net)) continue; const q = enemyHit(o, d, e); if (q.t < t) { t = q.t; hit = e; head = q.head; } }
@@ -843,6 +871,7 @@ function placeCamera(dt) {
 }
 
 // ───────── 画面表示 ─────────
+let crossAt = null; // 照準を最後に描いたときの広がり。null なら描き直す
 const radar = $('radar').getContext('2d'), earC = $('ears').getContext('2d'); let earOn = false;
 function drawEars(dt) { // 音がした向きを、照準のまわりの弧で示す(設定で入れたときだけ)
   if (!S.sview) ears.length = 0; if (!ears.length && !earOn) return; const c = earC; c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, 420, 420); earOn = ears.length > 0; c.lineCap = 'round';
@@ -863,13 +892,13 @@ function hud(dt) {
   $('grav').className = G.zero ? 'zero' : ''; $('gname').textContent = G.zero ? '無重力' : '低重力'; $('gnum').textContent = (G.grav / 9.8).toFixed(1) + 'G';
   $('gnext').textContent = G.wave || MP.on ? (G.zero ? '重力が戻るまで ' : '無重力まで ') + Math.ceil(G.gT) + ' 秒' : '';
   $('nades').textContent = G.nades; $('strike').textContent = G.strike ? '使用可能' : (n => `あと ${n - G.streak % n} ${MP.on ? '人' : '機'}`)(MP.on ? PVP.streak : CFG.streak); $('strike').className = G.strike ? 'on' : '';
-  if ((feedT -= dt) < 0) $('feed').style.opacity = 0; $('cross').style.opacity = clamp(1 - G.zoom * 1.6 - G.spr, 0, 1);
+  if ((feedT -= dt) < 0) $('feed').style.opacity = 0; $('cross').style.opacity = S.x.o * clamp(1 - G.zoom * 1.6 - G.spr, 0, 1);
   $('hp').textContent = Math.ceil(G.hp);
   $('score').textContent = MP.on ? (MP.players.get(NET.id)?.k ?? 0) : G.score.toLocaleString(); $('combo').textContent = G.combo > 1 ? `${G.combo} 連続 ×${G.combo}` : '';
   $('wave').textContent = MP.on ? mpTop() : G.wave ? `ウェーブ ${G.wave}` : ''; $('left').textContent = MP.on ? mpClock() : G.breakT > 0 ? `次の襲来まで ${Math.ceil(G.breakT)} 秒` : `残り ${enemies.length + G.queue.length} 機`;
   $('wname').textContent = w.name; $('ammo').textContent = G.ammo[G.weapon]; $('mag').className = G.reload > 0 ? 're' : G.ammo[G.weapon] <= w.mag * .25 ? 'low' : ''; $('mag').style.setProperty('--n', w.mag); $('b-mag').style.width = pc(G.reload > 0 ? 1 - G.reload / w.reload : G.ammo[G.weapon] / w.mag); $('reserve').textContent = '/ ' + (w.reserve === Infinity ? '∞' : G.res[G.weapon]);
   const slots = WEAPONS.map((q, i) => i === G.weapon ? `<b>${i + 1}</b>` : i + 1).join('  '); if ($('slots').innerHTML !== slots) $('slots').innerHTML = slots;
-  $('cross').style.setProperty('--g', 5 + G.recoil * 9 + (G.weapon === 1 ? 9 : 0) - G.zoom * 3 + 'px');
+  { const q = Math.round((G.recoil * 9 + (G.weapon === 1 ? 9 : 0) - G.zoom * 3) * 2) / 2; if (q !== crossAt) { crossAt = q; drawCross(document.getElementById('cross'), S.x, q); } }
   for (const q of dnums) { q.t -= dt; const on = q.t > 0 && (dnumV.copy(q.p).setY(q.p.y + .9 + (.8 - q.t) * .7).project(camera), dnumV.z < 1); q.el.style.opacity = on ? clamp(q.t * 3, 0, 1) : 0; if (on) q.el.style.transform = `translate(${((dnumV.x + 1) * innerWidth / 2 + q.x).toFixed(1)}px,${((1 - dnumV.y) * innerHeight / 2).toFixed(1)}px)`; }
   drawEars(dt);
   G.hitT = Math.max(0, G.hitT - dt); $('hit').style.opacity = G.hitT > 0 ? 1 : 0;
@@ -965,8 +994,8 @@ function applyGraphics() {
   rocks.forEach((m, i) => { m.visible = i < S.rocks; }); $('fps').hidden = !S.fps; resize();
 }
 function showSettings() {
-  for (const k of ['foe', 'ear', 'xcol', 'xsize']) if (document.activeElement !== $('s-' + k)) $('s-' + k).value = S[k]; for (const k of ['sview', 'xdot', 'dnum', 'adsT', 'crT']) $('s-' + k).checked = S[k];
-  for (const el of [$('cross'), $('s-xprev')]) { el.style.setProperty('--xc', S.xcol); el.style.setProperty('--xl', S.xsize + 'px'); el.classList.toggle('dot', S.xdot); }
+  for (const k of ['foe', 'ear']) if (document.activeElement !== $('s-' + k)) $('s-' + k).value = S[k]; for (const k of ['sview', 'dnum', 'adsT', 'crT']) $('s-' + k).checked = S[k];
+  crossAt = null; drawCross($('s-xprev'), S.x); if (!$('set-x').hidden) showCross();
   $('k-list').innerHTML = Object.entries(ACTIONS).map(([k, n]) => `<div class="row"><span>${n}</span><button class="sub small" data-bind="${k}">${binding === k ? 'キーを押す' : keyName(S.bind[k] || k) + (k === 'KeyC' && !S.bind[k] ? ' / Ctrl' : '')}</button></div>`).join(''); $('k-reset').hidden = !Object.keys(S.bind).length;
   for (const el of document.querySelectorAll('kbd[data-k]')) { const k = el.dataset.k, b = S.bind[k.replace(/2$/, '')]; el.hidden = k.endsWith('2') && !!b; if (b) el.textContent = keyName(b); else if (el.dataset.t) el.textContent = el.dataset.t; }
   const g = GAMES[S.game], c = cm360();
@@ -1006,8 +1035,44 @@ $('s-game').onchange = e => { // 今の振り向き距離を保ったまま、�
 $('s-vol').oninput = e => { S.vol = volume = +e.target.value; setVolume(); changed(); };
 $('s-foe').oninput = e => { S.foe = +e.target.value; setVolume(); changed(); };
 $('s-ear').onchange = e => { S.ear = e.target.value; setVolume(); changed(); };
-$('s-xcol').onchange = e => { S.xcol = e.target.value; changed(); }; $('s-xsize').oninput = e => { S.xsize = +e.target.value; changed(); };
-for (const k of ['sview', 'xdot', 'dnum', 'adsT', 'crT']) $('s-' + k).onchange = e => { S[k] = e.target.checked; mouse.r = keys.stay = false; changed(); };
+// 照準を作る画面
+const XUI = [['o', '濃さ', .1], ['ll', '縦の線の長さ', 1], ['lw', '横の線の長さ', 1], ['t', '線の太さ', 1], ['g', '中央のすき間', 1], ['r', '傾き', 1], ['ol', '黒いふちの太さ', 1], ['dot', '中央の点', 1], ['cr', '円の大きさ', 1], ['ct', '円の太さ', 1], ['ps', '1マスの大きさ', 1]];
+$('x-list').innerHTML = XUI.map(([k, n, st]) => `<label class="row" data-x="${k}"><span>${n}</span><span class="xval"><output></output><input type="range" data-xk="${k}" min="${XLIM[k][0]}" max="${XLIM[k][1]}" step="${st}"></span></label>`).join('');
+const XPRE = { 十字: {}, 点: { ll: 0, lw: 0, dot: 4 }, 円と点: { ll: 0, lw: 0, dot: 3, cr: 14 }, T字: { up: 0 }, X字: { r: 45 }, 山形: { up: 0, dn: 0, lf: 1, rt: 1, g: 6, lw: 14, dot: 3 } };
+$('x-pre').innerHTML = Object.keys(XPRE).map(k => `<button class="sub small" data-pre="${k}">${k}</button>`).join('');
+$('x-pal').innerHTML = XPAL.map((c, i) => `<button data-pal="${i}" aria-label="${['消しゴム', '選んだ色', '白', '赤', 'オレンジ', '黄', '緑', '水色', 'ピンク'][i]}"></button>`).join('');
+let xPen = 1, xUndo = [], xDraw = 0;
+function showCross() {
+  const x = S.x, d = x.m === 'd'; for (const e of document.querySelectorAll('[data-xk]')) { e.value = x[e.dataset.xk]; e.parentNode.firstChild.textContent = e.dataset.xk === 'o' ? Math.round(x.o * 100) + '%' : x[e.dataset.xk]; }
+  for (const e of document.querySelectorAll('[data-x]')) e.hidden = !['o', 'ol'].includes(e.dataset.x) && (e.dataset.x === 'ps') !== d;
+  for (const e of document.querySelectorAll('[data-xs]')) e.checked = !!x[e.dataset.xs]; $('x-parts').hidden = d; $('x-paint').hidden = !d; for (const b of document.querySelectorAll('[data-xm]')) b.setAttribute('aria-pressed', b.dataset.xm === x.m);
+  if (document.activeElement !== $('x-col')) $('x-col').value = x.c; for (const b of document.querySelectorAll('[data-pal]')) { const i = +b.dataset.pal; b.style.background = i ? i === 1 ? x.c : XPAL[i] : ''; b.setAttribute('aria-pressed', i === xPen); }
+  for (const [id, z] of [['x-real', 1], ['x-big', 3]]) { $(id).style.opacity = x.o; drawCross($(id), x, 0, z); } $('x-code').value = crossCode(x); $('x-undo').disabled = !xUndo.length; if (d) drawGrid();
+}
+function drawGrid() {
+  const cv = $('x-grid'), c = cv.getContext('2d'), s = cv.width / XN, x = S.x; c.fillStyle = '#0a1a24'; c.fillRect(0, 0, cv.width, cv.width); c.fillStyle = '#53e6ff1c'; c.fillRect(12 * s, 0, s, cv.width); c.fillRect(0, 12 * s, cv.width, s);
+  for (let i = 0; i < x.px.length; i++) if (+x.px[i]) { c.fillStyle = x.px[i] === '1' ? x.c : XPAL[x.px[i]]; c.fillRect(i % XN * s, Math.floor(i / XN) * s, s, s); }
+  c.strokeStyle = '#53e6ff30'; c.lineWidth = 1; c.beginPath(); for (let i = 0; i <= XN; i++) { c.moveTo(i * s, 0); c.lineTo(i * s, cv.width); c.moveTo(0, i * s); c.lineTo(cv.width, i * s); } c.stroke();
+}
+function setCross(o) { S.x = cleanCross({ ...S.x, ...o }); if (S.x.m === 'd' && !S.x.px) S.x.px = '0'.repeat(XN * XN); changed(); }
+const keepUndo = () => { xUndo.push(S.x.px); if (xUndo.length > 50) xUndo.shift(); };
+function paint(e) {
+  const b = $('x-grid').getBoundingClientRect(), i = Math.floor((e.clientX - b.x) / b.width * XN), j = Math.floor((e.clientY - b.y) / b.height * XN); if (i < 0 || j < 0 || i >= XN || j >= XN) return;
+  const a = [...S.x.px], v = String(xDraw === 2 ? 0 : xPen), M = XN - 1, h = $('x-mh').checked, w = $('x-mv').checked; for (const [p, q] of [[i, j], h && [M - i, j], w && [i, M - j], h && w && [M - i, M - j]].filter(Boolean)) a[q * XN + p] = v; const px = a.join(''); if (px !== S.x.px) { S.x.px = px; showCross(); }
+}
+$('x-grid').onpointerdown = e => { if (e.button !== 0 && e.button !== 2) return; e.preventDefault(); keepUndo(); xDraw = e.button === 2 ? 2 : 1; try { $('x-grid').setPointerCapture(e.pointerId); } catch {} paint(e); };
+$('x-grid').onpointermove = e => { if (xDraw) for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) paint(q); };
+$('x-grid').onpointerup = $('x-grid').onpointercancel = () => { if (xDraw) { xDraw = 0; changed(); } };
+$('x-undo').onclick = () => { if (xUndo.length) setCross({ px: xUndo.pop() }); }; $('x-clear').onclick = () => { keepUndo(); setCross({ px: '0'.repeat(XN * XN) }); };
+$('x-pal').onclick = e => { const b = e.target.closest('[data-pal]'); if (b) { xPen = +b.dataset.pal; showCross(); } };
+$('x-list').oninput = e => setCross({ [e.target.dataset.xk]: +e.target.value }); $('x-col').oninput = e => setCross({ c: e.target.value });
+for (const e of document.querySelectorAll('[data-xs]')) e.onchange = () => setCross({ [e.dataset.xs]: e.checked ? 1 : 0 }); for (const b of document.querySelectorAll('[data-xm]')) b.onclick = () => setCross({ m: b.dataset.xm });
+$('x-pre').onclick = e => { const b = e.target.closest('[data-pre]'); if (b) setCross({ ...XDEF, c: S.x.c, o: S.x.o, px: S.x.px, ...XPRE[b.dataset.pre] }); };
+$('x-copy').onclick = async () => { try { await navigator.clipboard.writeText($('x-code').value); $('x-msg').textContent = 'コピーしました。'; } catch { $('x-code').select(); $('x-msg').textContent = 'コードを選びました。Ctrl+C でコピーしてください。'; } };
+$('x-load').onclick = () => { const x = readCross($('x-in').value); if (!x) { $('x-msg').textContent = 'このコードは読み込めません。XH1- から最後まで貼ってください。'; return; } keepUndo(); S.x = x; setCross({}); $('x-in').value = ''; $('x-msg').textContent = '読み込みました。'; };
+const openCross = on => { $('set-main').hidden = on; $('set-x').hidden = !on; $('x-msg').textContent = ''; if (on) showCross(); else drawCross($('s-xprev'), S.x); $('menu').scrollTop = 0; (on ? $('x-close') : $('s-xopen')).focus({ preventScroll: true }); };
+$('s-xopen').onclick = () => openCross(true); $('x-close').onclick = () => openCross(false);
+for (const k of ['sview', 'dnum', 'adsT', 'crT']) $('s-' + k).onchange = e => { S[k] = e.target.checked; mouse.r = keys.stay = false; changed(); };
 let tryT = 0;
 $('s-try').onclick = () => { // 足音をまわりに置いて、向きの聞こえ方を確かめる
   initAudio(); clearInterval(tryT); let i = 0; const say = $('s-tryt'), step = () => {
@@ -1022,7 +1087,7 @@ for (const [id, key] of [['s-scale', 'scale'], ['s-shadow', 'shadow'], ['s-aa', 
   S[key] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; S.preset = Object.keys(PRESETS).find(p => Object.entries(PRESETS[p]).every(([a, b]) => S[a] === b)) || 'custom'; applyGraphics(); changed();
 };
 $('s-fps').onchange = e => { S.fps = e.target.checked; applyGraphics(); changed(); };
-$('s-open').onclick = $('n-set').onclick = () => { $('p-main').hidden = $('p-net').hidden = true; $('p-set').hidden = false; showSettings(); $('s-game').focus(); };
+$('s-open').onclick = $('n-set').onclick = () => { $('p-main').hidden = $('p-net').hidden = true; $('p-set').hidden = $('set-main').hidden = false; $('set-x').hidden = true; showSettings(); $('s-game').focus(); };
 $('s-close').onclick = () => { $('p-set').hidden = true; { const r = NET.open || MP.solo; $(r ? 'p-net' : 'p-main').hidden = false; $(r ? 'n-go' : 's-open').focus(); } };
 $('s-reset').onclick = () => { S.trim = 1; changed(); };
 // 定規でマウスを10cm動かし、届いたカウント数から DPI のずれや OS の影響を補正する
@@ -1060,6 +1125,7 @@ function mpSpawn(first) {
   for (const q of SPAWNS) { const d = foes.length ? Math.min(...foes.map(p => Math.hypot(p.x - q[0], p.z - q[2]))) + rand(8) : rand(); if (d > bd) { bd = d; best = q; } }
   best = (first && firstSpawn(NET.id)) || best; pl.pos.set(...best); pl.vel.set(0, 0, 0); pl.yaw = Math.atan2(best[0], best[2]); pl.pitch = 0; pl.low = false; pl.h = 1.75;
   Object.assign(G, { hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, nades: 1, reload: 0, slideT: 0, streak: 0, strike: 0, ammo: WEAPONS.map(w => w.mag), res: WEAPONS.map(w => w.reserve === Infinity ? Infinity : 3) }); if (first) clearInput(); G.trigger = false; $('dead').hidden = true;
+  G.eyeH = 1.6; G.stepUp = 0; G.nextShot = time + .35; placeCamera(0); // 視点もすぐ復活場所へ移す。残っていると、倒れた場所から1発撃ってしまう
 }
 function mpStart(elapsed, o) { if (o) { PVP.goal = clamp(o.goal | 0, 1, 99) || 20; PVP.minutes = clamp(o.min | 0, 1, 60) || 10; MP.size = clamp(o.size | 0, 0, 3); }
   // 試合開始(途中参加もここから)
@@ -1278,5 +1344,5 @@ requestAnimationFrame(frame);
   await Promise.race([Promise.all(['400 20px "WDXL Lubrifont JP N"', '500 20px "M PLUS 1"', '400 20px Oxanium', '700 20px Oxanium'].map(f => document.fonts.load(f, t).catch(() => 0))), new Promise(r => setTimeout(r, 4000))]); }
 $('go').disabled = false; $('go').textContent = '出撃する';
 // 動作確認用
-window.__fps = { hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
+window.__fps = { crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
 })();

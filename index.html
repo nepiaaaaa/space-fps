@@ -24,7 +24,7 @@
 <canvas id="view"></canvas>
 
 <div id="hud" hidden>
-  <div id="cross"><i></i><i></i><i></i><i></i></div>
+  <canvas id="cross"></canvas>
   <div id="hit">✕</div>
   <canvas id="ears" width="840" height="840"></canvas>
   <div id="dnums"></div>
@@ -113,6 +113,7 @@
     <p class="hint warn" id="n-msg" role="status"></p>
   </div>
   <div class="panel" id="p-set" hidden>
+   <div id="set-main">
     <h2>設定</h2>
     <div class="cols">
       <section>
@@ -150,9 +151,7 @@
       </section>
       <section>
         <h3>照準と表示</h3>
-        <div class="row"><span>照準の色</span><span class="xset"><span id="s-xprev" aria-hidden="true"><i></i><i></i><i></i><i></i></span><select id="s-xcol"><option value="#e9fbff">白</option><option value="#3dff7a">緑</option><option value="#ffe94a">黄</option><option value="#ff5df2">ピンク</option><option value="#ff4a4a">赤</option><option value="#3fd8ff">水色</option></select></span></div>
-        <label class="row"><span>照準の長さ</span><input id="s-xsize" type="range" min="0" max="16" step="1"></label>
-        <label class="row"><span>照準の中央に点を出す</span><input id="s-xdot" type="checkbox"></label>
+        <div class="row"><span>照準</span><span class="xset"><canvas id="s-xprev"></canvas><button id="s-xopen" class="sub small">照準を作る</button></span></div>
         <label class="row"><span>与えたダメージを表示</span><input id="s-dnum" type="checkbox"></label>
         <h3>操作</h3>
         <label class="row"><span>のぞき込みを切り替え式にする</span><input id="s-adsT" type="checkbox"></label>
@@ -167,6 +166,39 @@
     </div>
     <p class="hint">設定にあるゲーム名は、それぞれの会社の商標です。このゲームとは関係ありません。</p>
     <button id="s-close">戻る</button>
+   </div>
+   <div id="set-x" hidden>
+    <h2>照準を作る</h2>
+    <div class="xtop"><div class="xview"><canvas id="x-real"></canvas><small>実際の大きさ</small></div><div class="xview"><canvas id="x-big"></canvas><small>3倍</small></div></div>
+    <div class="xbtn"><button class="sub small" data-xm="p">部品で作る</button><button class="sub small" data-xm="d">点で描く</button></div>
+    <div class="cols">
+      <section>
+        <label class="row"><span>色</span><input id="x-col" type="color"></label>
+        <div id="x-list"></div>
+      </section>
+      <section>
+        <div id="x-parts">
+          <h3>ひな形</h3>
+          <div class="xbtn" id="x-pre"></div>
+          <h3>出す線</h3>
+          <div class="xchk"><label><input type="checkbox" data-xs="up">上</label><label><input type="checkbox" data-xs="dn">下</label><label><input type="checkbox" data-xs="lf">左</label><label><input type="checkbox" data-xs="rt">右</label></div>
+          <label class="row"><span>撃つと広がる</span><input type="checkbox" data-xs="dyn"></label>
+        </div>
+        <div id="x-paint" hidden>
+          <div id="x-pal"></div>
+          <canvas id="x-grid" width="600" height="600"></canvas>
+          <div class="xchk"><label><input type="checkbox" id="x-mh" checked>左右対称</label><label><input type="checkbox" id="x-mv" checked>上下対称</label></div>
+          <div class="xbtn"><button id="x-undo" class="sub small">1つ戻す</button><button id="x-clear" class="sub small">全部消す</button></div>
+          <p class="hint">左ドラッグで描き、右ドラッグで消します。</p>
+        </div>
+      </section>
+    </div>
+    <h3>友達と共有</h3>
+    <label class="row"><span>この照準のコード</span><span class="xshare"><input id="x-code" type="text" readonly><button id="x-copy" class="sub small">コピー</button></span></label>
+    <label class="row"><span>もらったコード</span><span class="xshare"><input id="x-in" type="text" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="XH1-"><button id="x-load" class="sub small">読み込む</button></span></label>
+    <p class="hint" id="x-msg" role="status"></p>
+    <button id="x-close">設定に戻る</button>
+   </div>
   </div>
 </div>
 <script src="net.js"></script>
