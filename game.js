@@ -581,10 +581,10 @@ function dmgNum(e, d, head) { // 与えたダメージを敵のそばに出す
   if (!S.dnum) return; let q = dnums.find(n => n.e === e && n.t > .55); if (!q) { q = dnums.length < 14 ? { el: $('dnums').appendChild(document.createElement('span')) } : dnums.reduce((a, b) => a.t < b.t ? a : b); if (!dnums.includes(q)) dnums.push(q); q.n = 0; q.p = e.m.position.clone(); q.x = rand(-14, 14); }
   q.e = e; q.n += Math.max(1, Math.round(d)); q.t = .8; q.el.textContent = q.n; q.el.className = head ? 'h' : '';
 }
-function damageEnemy(e, d, head) {
+function damageEnemy(e, d, head, w = 0) { // w: 0〜2 は武器の番号、3 近接、4 重力グレネード、5 軌道砲(サーバーの確認に使う)
   if (e.net) { // 対戦相手には「当たった」と伝え、体力は相手側で減らす
     if (!e.alive || MP.over || mate(e.net)) return; dmgNum(e, d, head); G.hitT = .12; $('hit').style.color = head ? '#ffd23f' : '#fff'; e.flash = 1; head ? SFX.head() : SFX.hit();
-    NET.send('hit', { d: Math.round(d), h: !!head }, e.net); return;
+    NET.send('hit', { d: Math.round(d), h: !!head, w }, e.net); return;
   }
   if (e.hp <= 0) return; dmgNum(e, d, head); e.hp -= d; e.flash = 1; G.hitT = .12; $('hit').style.color = e.hp <= 0 ? '#ff6a4d' : head ? '#ffd23f' : '#fff';
   if (e.type === 'soldier' && e.fire < .25 && !e.left) e.fire = .25; // のけぞり
@@ -613,11 +613,12 @@ function item(kind, p) {
 }
 
 // ───────── プレイヤー ─────────
-function hurt(d, from, by = 0, head = false) {
-  if (state !== 'play' || G.deadT > 0 || MP.over || (MP.on && time < G.safeT)) return;
+function hurt(d, from, by = 0, head = false, hp) { // hp: サーバーが決めた残り体力(友達対戦)
+  if (state !== 'play' || G.deadT > 0 || MP.over || (MP.on && hp === undefined && time < G.safeT)) return;
+  if (MP.on && NET.open && hp === undefined) { if (time - (G.selfAt ?? -9) > .2) { G.selfAt = time; NET.send('self', { d }, NET.id); } return; } // 落下などは知らせるだけ。体力はサーバーが決める
   G.hurtAt = time; G.vig = 1; shake = Math.max(shake, .22); SFX.hurt();
   if (from) { G.dirT = 1; G.dirFrom.copy(from); }
-  G.hp -= d;
+  if (hp !== undefined) { G.hp = hp; return; } G.hp -= d;
   if (G.hp <= 0) { G.hp = 0; if (MP.on) mpDie(by, head); else gameOver(); }
 }
 function overlaps(b) {
@@ -716,7 +717,7 @@ function fire() {
     if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1 - (t - 6) / 17.5, .08, 1) /* 散弾は6mまで最大、22mでほぼ無力 */ : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
     else if (t < 199) burst(end, w.color, 4, 4, .08, .3);
   }
-  if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e)); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
+  if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e), i); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
   if (MP.on) NET.send('shot', { w: i, e: ends });
 }
 // 無重力中の床下は危険区域。通り抜けはできるが、居座ると体力が減り、相手のレーダーにも映る
@@ -767,12 +768,12 @@ function updateGadgets(dt) {
     for (let k = 0; k < 2; k++) { const o = V().randomDirection().multiplyScalar(rand(3, 8)), n = parts.length; burst(o.add(p), 0x9a5cff, 1, 0, .13, .5); const q = parts[parts.length - 1]; q.v.subVectors(p, q.p).multiplyScalar(2.6); }
     if (w.ghost && !(G.deadT > 0)) { const d = v2.subVectors(p, eyePos()), l = d.length(); if (l < 8) pl.vel.addScaledVector(d.divideScalar(l || 1), (1 - l / 9) * 46 * dt); }
     for (const b of bolts) { const d = v2.subVectors(p, b.m.position), l = d.length(); if (l < 9) b.v.addScaledVector(d.divideScalar(l || 1), 70 * dt); } // 弾の軌道も曲がる
-    if (w.t <= 0) { scene.remove(w.m); wells.splice(i, 1); explode(p.clone(), 0x9a5cff, 2.2); if (w.ghost) continue; for (const e of [...enemies]) { const d = e.m.position.distanceTo(p) - e.T.r; if (d < 5) damageEnemy(e, (MP.on ? 110 : 170) * clamp(1.2 - d / 5, .2, 1)); } }
+    if (w.t <= 0) { scene.remove(w.m); wells.splice(i, 1); explode(p.clone(), 0x9a5cff, 2.2); if (w.ghost) continue; for (const e of [...enemies]) { const d = e.m.position.distanceTo(p) - e.T.r; if (d < 5) damageEnemy(e, (MP.on ? 110 : 170) * clamp(1.2 - d / 5, .2, 1), false, 4); } }
   }
   for (let i = strikes.length - 1; i >= 0; i--) {
     const s = strikes[i]; s.t -= dt;
     if (s.t > 0) { s.m.scale.set(.05, 1, .05); s.m.material.opacity = .5 + Math.sin(time * 40) * .4; continue; }
-    if (!s.hit) { s.hit = true; SFX.beam(s.p); explode(s.p.clone(), 0xffc27a, 4); shake = 1; if (!s.ghost) for (const e of [...enemies]) { const d = Math.hypot(e.m.position.x - s.p.x, e.m.position.z - s.p.z) - e.T.r; if (d < 9) damageEnemy(e, 900 * clamp(1.3 - d / 9, .3, 1)); } }
+    if (!s.hit) { s.hit = true; SFX.beam(s.p); explode(s.p.clone(), 0xffc27a, 4); shake = 1; if (!s.ghost) for (const e of [...enemies]) { const d = Math.hypot(e.m.position.x - s.p.x, e.m.position.z - s.p.z) - e.T.r; if (d < 9) damageEnemy(e, 900 * clamp(1.3 - d / 9, .3, 1), false, 5); } }
     const k = Math.max(0, 1 + s.t / .8); s.m.scale.set(k, 1, k); s.m.material.opacity = k; if (s.t < -.8) { scene.remove(s.m); strikes.splice(i, 1); }
   }
   for (let i = corpses.length - 1; i >= 0; i--) {
@@ -787,7 +788,7 @@ function callStrike() {
 function melee() {
   if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.9;
   for (const e of enemies) { v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && v1.normalize().dot(d) > .55 && canSee(o, e.m.position)) { bd = l; best = e; } }
-  if (best) { pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150); SFX.punch(); shake = Math.max(shake, .25); }
+  if (best) { pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
 }
 const hp0 = V();
 function enemyHit(o, d, e) { // 歩兵は頭・胴・脚に分けて判定
@@ -797,7 +798,7 @@ function enemyHit(o, d, e) { // 歩兵は頭・胴・脚に分けて判定
 }
 function rocketBlast(r) {
   if (r.ghost) return; const p = r.m.position; explode(p.clone(), 0x8dff7a, 1.9); if (MP.on) NET.send('boom', { p: arr(p) });
-  for (const e of [...enemies]) { const d = e.m.position.distanceTo(p) - e.T.r; if (d < 6) damageEnemy(e, r.dmg * clamp(1.15 - d / 6, .2, 1)); }
+  for (const e of [...enemies]) { const d = e.m.position.distanceTo(p) - e.T.r; if (d < 6) damageEnemy(e, r.dmg * clamp(1.15 - d / 6, .2, 1), false, 2); }
   const d = eyePos().distanceTo(p); if (d < 4.5) { hurt(18 * (1 - d / 4.5), p); pl.vel.addScaledVector(v1.subVectors(eyePos(), p).normalize(), 9 * (1 - d / 5)); }
 }
 
@@ -1148,7 +1149,7 @@ function mpMenu(open) {
   if (open) { clearInput(); if (document.pointerLockElement) document.exitPointerLock(); $('p-main').hidden = $('p-set').hidden = true; $('p-net').hidden = false; mpRoom(); } else { clearInput(); lock(); }
 }
 function mpDie(by, head) {
-  stopReload();  G.deadT = PVP.respawn; G.streak = 0; keys.jump = keys.slide = keys.dash = keys.stay = false; if (S.adsT) mouse.r = false; /* 押したままのキーは残し、復活後すぐ動けるようにする */ NET.send('die', { by, h: head, p: arr(pl.pos), v: arr(pl.vel) }); mpScore(NET.id, by, head);
+  stopReload(); G.hp = 0;  G.deadT = PVP.respawn; G.streak = 0; keys.jump = keys.slide = keys.dash = keys.stay = false; if (S.adsT) mouse.r = false; /* 押したままのキーは残し、復活後すぐ動けるようにする */ mpScore(NET.id, by, head);
   $('dead').hidden = false; $('dead-by').textContent = by && by !== NET.id ? `${nameOf(by)} に倒された` : '力尽きた';
 }
 function mpScore(dead, by, head) {
@@ -1174,7 +1175,7 @@ function mpBoard() {
   const rows = l => l.map(([id, p]) => `<tr class="${id === NET.id ? 'me' : ''}"><td>${esc(p.name)}</td><td>${p.k}</td><td>${p.d}</td></tr>`).join(''), m = Math.max(0, teamOf(NET.id)), th = '<th>撃破</th><th>死亡</th></tr>';
   $('board').innerHTML = `<table>${MP.size ? [m, 1 - m].map((t, i) => `<tr class="t${i}"><th>${i ? '敵' : '味方'} <b>${MP.score[t]}</b></th>${th}${rows(mpRank().filter(x => x[1].t === t))}`).join('') : `<tr><th>プレイヤー</th>${th}${rows(mpRank())}`}</table>`;
 }
-function mpSync(to = 0) { NET.send('sync', { on: MP.on && !MP.over, el: performance.now() - MP.t0, size: MP.size, sc: MP.score, p: [...MP.players].map(([id, p]) => [id, p.name, p.k, p.d, p.t ?? -1]) }, to); }
+function mpSync(to = 0) { NET.send('sync', { on: MP.on && !MP.over, el: performance.now() - MP.t0, size: MP.size, goal: PVP.goal, min: PVP.minutes, sc: MP.score, p: [...MP.players].map(([id, p]) => [id, p.name, p.k, p.d, p.t ?? -1]) }, to); }
 let sendT = 0, syncT = 0, tagUsed = 0; const tags = [], tagV = V();
 function nameTag(e) { // 味方の名前は壁ごしでも見える
   const t = tags[tagUsed] ??= $('tags').appendChild(document.createElement('span')); tagUsed++; tagV.copy(e.m.position); tagV.y += 1.15; camera.updateMatrixWorld(); tagV.project(camera); const ok = tagV.z < 1 && Math.abs(tagV.x) < 1.05 && Math.abs(tagV.y) < 1.05; t.hidden = !ok; if (!ok) return;
@@ -1198,12 +1199,15 @@ function mpUpdate(dt) {
   }
   $('aim').textContent = aimMate ? '' : aim; for (let i = tagUsed; i < tags.length; i++) tags[i].hidden = true;
 }
+let roomLock = false; // 新しい入室を止めているか
 function mpRoom() { // 部屋の画面
   const inR = NET.open || MP.solo, play = MP.on && !MP.over, md = +$('d-mode').value, tm = inR ? MP.size : md; $('n-in').hidden = $('n-back').hidden = inR; $('n-room').hidden = !inR; $('n-opts').hidden = $('d-modes').hidden = inR && (!NET.host || play); $('n-share').hidden = MP.solo; $('n-leave').textContent = MP.solo ? 'やめる' : '部屋を出る';
   for (const b of document.querySelectorAll('#d-modes button')) b.setAttribute('aria-pressed', +b.value === md); $('d-brow').hidden = md > 0; $('d-info').textContent = md ? `${md}人対${md}人のチーム戦です。チームの合計撃破数で競います。空いた枠にはCPUが入り、味方の弾は当たりません。` : 'デスマッチ(個人戦)です。自分以外は全員敵で、先に決めた人数を倒した人が勝ちます。最大8人まで遊べます。'; $('d-info').hidden = $('d-modes').hidden;
   if (!inR) return;
-  const li = ([id, p]) => `<li>${esc(p.name)}${id === 1 && !MP.solo ? '(部屋の主)' : ''}${id === NET.id ? '(自分)' : ''}</li>`, all = [...MP.players], wait = all.filter(x => !(x[1].t >= 0));
+  const li = ([id, p]) => `<li>${esc(p.name)}${id === 1 && !MP.solo ? '(部屋の主)' : ''}${id === NET.id ? '(自分)' : ''}${NET.host && !MP.solo && id > 1 && id < 100 ? ` <button class="kick" data-id="${id}" title="この人を部屋から外す">外す</button>` : ''}</li>`, all = [...MP.players], wait = all.filter(x => !(x[1].t >= 0));
   $('n-code').textContent = NET.code; $('n-list').innerHTML = tm ? [0, 1].map(t => `<div class="tm t${t}"><h3>${t ? '赤' : '青'}チーム</h3><ul>${all.filter(x => x[1].t === t).map(li).join('')}${play ? '' : '<li class="cpu">CPU</li>'.repeat(Math.max(0, tm - all.filter(x => x[1].t === t).length))}</ul></div>`).join('') + (wait.length ? `<div class="tm"><h3>次の試合から</h3><ul>${wait.map(li).join('')}</ul></div>` : '') : `<ul>${all.map(li).join('')}</ul>`;
+  for (const b of document.querySelectorAll('#n-list .kick')) b.onclick = () => { if (b.dataset.sure) { NET.send('kick', +b.dataset.id); roomLock = true; mpRoom(); } else { b.dataset.sure = 1; b.textContent = '本当に外す'; } };
+  $('n-lock').hidden = !NET.host || MP.solo; $('n-lock').textContent = roomLock ? '入室を再開する' : '新しい入室を止める';
   const lone = !MP.solo && humans() < 2; $('n-swap').hidden = !tm || play || MP.solo || !(teamOf(NET.id) >= 0);
   $('n-go').hidden = !play && !NET.host; $('n-go').textContent = play ? '試合に戻る' : MP.over ? 'もう一度対戦する' : '対戦を始める'; $('n-go').disabled = !play && !tm && MP.players.size < 2 && !+$('d-bots').value;
   $('n-wait').textContent = play || MP.solo ? '' : NET.host ? (lone ? '番号を友達に伝えて、入ってくるのを待ってください。CPUだけを相手に始めることもできます。' : 'そろったら始めてください。途中からでも入れます。') : MP.busy ? '試合中です。満員なので、終わったら次の試合から入ります。' : '部屋の主が始めるのを待っています。';
@@ -1226,7 +1230,7 @@ function botHurt(b, d, by, head) {
   if (b.hp <= 0 || MP.over || time < b.safeT || mates(b.id, by)) return; b.hp -= d; b.hurtAt = time; if (by && by !== b.id && !b.seen) { b.tgt = by; b.look = 0; }
   if (b.hp <= 0) { b.hp = 0; b.deadT = PVP.respawn; NET.as(b.id, 'die', { by, h: !!head, p: arr(b.p), v: arr(b.v) }); }
 }
-NET.onbot = m => { const b = MP.bots.find(q => q.id === m.t); if (b && m.k === 'hit' && Number.isFinite(m.d?.d) && m.d.d > 0) botHurt(b, m.d.d, m.f, m.d.h); };
+NET.onbot = m => { const b = MP.bots.find(q => q.id === m.t); if (b && m.k === 'hit' && NET.open) { if (b.hp > 0) { b.hp = m.d.hp; b.hurtAt = time; if (m.f && !b.seen) { b.tgt = m.f; b.look = 0; } } return; } if (b && m.k === 'hit' && Number.isFinite(m.d?.d) && m.d.d > 0) botHurt(b, m.d.d, m.f, m.d.h); };
 function botUpdate(b, dt) {
   const L = b.L; if ((b.sendT = (b.sendT || 0) - dt) <= 0) { b.sendT = 1 / 20; NET.as(b.id, 'p', [...arr(b.p), +(b.yaw || 0).toFixed(3), +(b.pitch || 0).toFixed(3), (b.ground ? 1 : 0) | (b.hp > 0 ? 4 : 0)], 0, true); }
   if (b.hp <= 0) { if ((b.deadT -= dt) <= 0) botSpawn(b); return; }
@@ -1252,7 +1256,7 @@ function botUpdate(b, dt) {
   }
   if (!G.zero) { const o = Math.max(Math.abs(b.p.x), Math.abs(b.p.z)); if (o > 32.3) { if (b.ground && o < 41) { b.v.y = 8.4; b.ground = false; } else if (!b.ground && b.p.y < 1.5 && !b.air) { b.v.y = 9; b.air = true; } } } // 浮いた足場から主甲板へ跳んで戻る
   for (const w of wells) { const d = bt2.subVectors(w.m.position, b.p), l = d.length(); if (l < 8 && w.t > 0) b.v.addScaledVector(d.divideScalar(l || 1), (1 - l / 9) * 40 * dt); }
-  if (b.p.y < -28) { b.safeT = 0; botHurt(b, 999, 0, false); return; }
+  if (b.p.y < -28) { b.safeT = 0; if (!NET.open) botHurt(b, 999, 0, false); else if (time - (b.fell ?? -9) > .5) { b.fell = time; NET.as(b.id, 'self', { d: 999 }, b.id); } return; }
   // 狙う・撃つ
   const at = b.see && t ? bt2.set(t.p.x, t.p.y + 1.1, t.p.z) : bt2.set(b.goal.x, b.p.y + 1.55, b.goal.z); botEye(b, eye); const dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z, dist = Math.hypot(dx, dy, dz);
   let da = Math.atan2(-dx, -dz) - b.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); if (dist > .6) b.yaw += clamp(da, -L.turn * dt, L.turn * dt); b.pitch = Math.atan2(dy, Math.hypot(dx, dz) || 1);
@@ -1263,7 +1267,7 @@ function botUpdate(b, dt) {
   b.burst--; b.mag--; b.next = time + WEAPONS[0].rate * 1.15; b.safeT = 0; const sp = Math.hypot(t.v.x, t.v.z), hit = rand() < L.acc * clamp(1.2 - dist / 55, .2, 1) * (sp > 9 ? .7 : 1), head = hit && rand() < .1;
   const dir = bt3.set(dx, dy + (head ? .5 : 0), dz).normalize(); if (!hit) { dir.x += rand(-.05, .05) + .02 * b.side; dir.y += rand(-.03, .05); dir.z += rand(-.05, .05); dir.normalize(); }
   NET.as(b.id, 'shot', { w: 0, e: [arr(eye.clone().addScaledVector(dir, hit ? dist : rayBoxes(eye, dir, 120)))] });
-  if (hit) { const d = Math.round(WEAPONS[0].dmg * PVP.scale[0] * (head ? 2 : 1)), q = MP.bots.find(o => o.id === t.id); if (q) botHurt(q, d, b.id, head); else NET.as(b.id, 'hit', { d, h: head }, t.id); }
+  if (hit) { const d = Math.round(WEAPONS[0].dmg * PVP.scale[0] * (head ? 2 : 1)), q = MP.bots.find(o => o.id === t.id); if (q && !NET.open) botHurt(q, d, b.id, head); else NET.as(b.id, 'hit', { d, h: head, w: 0 }, t.id); }
 }
 Object.assign(NET.handlers, {
   hello(d, f) {
@@ -1281,8 +1285,9 @@ Object.assign(NET.handlers, {
   p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
   shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; e.shotAt = time; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
   act(d, f) { const e = enemies.find(q => q.net === f); if (MP.on && e?.alive && d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); },
-  hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h); },
-  die(d, f) { if (!MP.on) return; const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
+  hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
+  fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
+  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
   rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[2].color).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
   boom(d, f) { const p = vec(d?.p); if (!p || !MP.on) return; const i = rockets.findIndex(r => r.ghost === f); if (i >= 0) { scene.remove(rockets[i].m); rockets.splice(i, 1); } explode(p, 0x8dff7a, 1.9); },
   nade(d) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })); m.position.copy(p); scene.add(m); grens.push({ m, v, t: 1.1, ghost: true }); },
@@ -1301,7 +1306,7 @@ async function mpConnect(fn, label) {
 }
 $('n-open').onclick = () => { $('d-bots').value = DM.bots; $('p-main').hidden = true; $('p-net').hidden = false; $('n-name').value = myName; mpRoom(); $('n-name').focus(); };
 $('n-back').onclick = () => { NET.leave(); $('p-net').hidden = true; $('p-main').hidden = false; $('n-open').focus(); };
-$('n-make').onclick = () => { $('d-bots').value = '0'; mpConnect(() => NET.create(), '部屋を作っています…'); };
+$('n-make').onclick = () => { $('d-bots').value = '0'; roomLock = false; mpConnect(() => NET.create(), '部屋を作っています…'); };
 $('n-join').onclick = () => { const c = $('n-num').value.trim(); if (c.length < 6) { $('n-msg').textContent = '6文字の部屋番号を入れてください。'; return; } mpConnect(() => NET.join(c), '部屋につないでいます…'); };
 $('n-num').onkeydown = e => { if (e.key === 'Enter') $('n-join').click(); };
 $('n-copy').onclick = async () => { try { await navigator.clipboard.writeText(NET.code); $('n-copy').textContent = 'コピーしました'; } catch { $('n-copy').textContent = 'コピーできませんでした'; } setTimeout(() => { $('n-copy').textContent = '番号をコピー'; }, 1500); };
@@ -1331,6 +1336,7 @@ for (const b of document.querySelectorAll('#d-modes button')) b.onclick = () => 
 $('n-swap').onclick = () => { if (NET.host) swapTeam(NET.id); else NET.send('team', 0, 1); };
 $('n-go').onclick = () => { if (MP.on && !MP.over) return mpMenu(false); if (NET.host) dmStart(); };
 $('n-solo').onclick = () => { myName = cleanName($('n-name').value); try { localStorage.setItem('spacefps.name', myName); } catch {} NET.offline(); MP.solo = true; MP.players.clear(); MP.players.set(1, { name: myName, k: 0, d: 0 }); $('n-msg').textContent = ''; dmStart(); };
+$('n-lock').onclick = () => { roomLock = !roomLock; NET.send('lock', roomLock ? 1 : 0); mpRoom(); };
 $('n-leave').onclick = () => mpQuit();
 
 // ───────── メインループ ─────────
@@ -1353,5 +1359,5 @@ requestAnimationFrame(frame);
   await Promise.race([Promise.all(['400 20px "WDXL Lubrifont JP N"', '500 20px "M PLUS 1"', '400 20px Oxanium', '700 20px Oxanium'].map(f => document.fonts.load(f, t).catch(() => 0))), new Promise(r => setTimeout(r, 4000))]); }
 $('go').disabled = false; $('go').textContent = '出撃する';
 // 動作確認用
-window.__fps = { CFG, updateUnder, underGrid, crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
+if (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || window.FPS_DEV) window.__fps = { CFG, updateUnder, underGrid, crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
 })();
