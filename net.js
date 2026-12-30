@@ -2,7 +2,7 @@
 // 友達対戦の通信。すべて中継サーバー(server フォルダ)を通すので、参加者どうしに IP アドレスは伝わらない。
 // 部屋を作った人が id 1 で、CPU の操作や得点の管理を受け持つ。
 window.FPSNet = (() => {
-  const SERVER = ''; // 中継サーバーの場所。例: wss://space-fps-relay.example.workers.dev
+  const SERVER = 'wss://space-fps.space-fps.workers.dev'; // 中継サーバーの場所
   const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', base = () => window.FPS_SERVER || (/\.workers\.dev$/.test(location.hostname) ? 'wss://' + location.host : SERVER); // Cloudflare で開いたときは同じ場所につなぐ
   const N = { id: 0, host: false, code: '', open: false, handlers: {}, onclose() {}, onleave() {}, onbot() {} };
   let ws = null, gen = 0, ev = [], fast = new Map(), last = 0, timer = 0, due = 0, ping = 0, heard = 0;

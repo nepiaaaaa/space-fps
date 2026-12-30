@@ -2,7 +2,7 @@
 
 低重力の宇宙ステーションで戦う、ブラウザで遊べるFPSです。1人用のウェーブ戦、CPUとの対戦、友達との対戦(最大8人)があります。
 
-**遊ぶ: https://nepiaaaaa.github.io/space-fps/**
+**遊ぶ: https://space-fps.space-fps.workers.dev/**
 
 パソコンのChromeかEdge、キーボードとマウスが必要です。
 
