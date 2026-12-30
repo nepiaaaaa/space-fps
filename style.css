@@ -153,3 +153,4 @@ kbd{border-radius:0;border-color:#53e6ff80;color:var(--c2);font-size:15px}
 .xshare{display:flex;gap:8px;align-items:center}.row .xshare input{width:min(300px,40vw)}[hidden]{display:none!important}
 #ears{position:absolute;left:50%;top:50%;width:420px;height:420px;margin:-210px 0 0 -210px}
 #dnums span{position:absolute;left:0;top:0;opacity:0;font:700 20px var(--ui);color:#fff;text-shadow:0 0 4px #000,0 1px 2px #000}#dnums span.h{color:#ffd23f;font-size:24px}
+#under{position:absolute;left:50%;top:60%;transform:translateX(-50%);display:grid;gap:4px;text-align:center;padding:12px 34px;font-family:var(--tx);font-size:18px;color:#ffe1dc;background:#3a0906cc;border:1px solid #ff5a4a}#under b{font-size:26px;color:#ff8a7a}

@@ -43,6 +43,7 @@ const CFG = {
   hp: 100, regenDelay: 4, regen: 40,
   gravLow: 7, lowTime: 30, zeroTime: 13,   // 低重力の強さ、低重力と無重力それぞれの秒数
   zeroSpeed: 16, zeroBoost: 23, zeroAccel: 62, zeroBrake: 1.5, zeroDash: 27, // 無重力: ふつうの速さ、Shift 長押しの速さ、加速、手を離したときの止まりやすさ、ダッシュの初速
+  underY: -.9, underGrace: 1.5, underDmg: 20, // 無重力中の床下: 判定の高さ、ダメージまでの秒数、0.5秒ごとのダメージ
   streak: 8,                               // 軌道砲がもらえる連続撃墜数
 };
 const WEAPONS = [
@@ -718,6 +719,14 @@ function fire() {
   if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e)); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
   if (MP.on) NET.send('shot', { w: i, e: ends });
 }
+// 無重力中の床下は危険区域。通り抜けはできるが、居座ると体力が減り、相手のレーダーにも映る
+const underGrid = new THREE.GridHelper(96, 24, 0xff3b30, 0xff3b30); underGrid.position.y = -1.6; underGrid.material.transparent = true; underGrid.material.opacity = .32; underGrid.material.depthWrite = false; underGrid.visible = false; scene.add(underGrid);
+function updateUnder(dt) {
+  underGrid.visible = G.zero; const inside = G.zero && !(G.deadT > 0) && !MP.over && pl.pos.y < CFG.underY;
+  if (!G.zero || G.deadT > 0) G.under = 0; else G.under = clamp((G.under || 0) + (inside ? dt : -dt * .5), 0, CFG.underGrace); // 出入りをくり返しても、猶予はすぐには戻らない
+  if (inside && G.under >= CFG.underGrace) { if ((G.underT = (G.underT || 0) - dt) <= 0) { G.underT = .5; if (MP.on) G.safeT = 0; hurt(CFG.underDmg, null); if (state !== 'play') { $('under').hidden = true; return; } } } else G.underT = 0;
+  const e = $('under'); if (e.hidden === inside) { e.hidden = !inside; if (inside) SFX.alarm(); } if (inside) $('under-t').textContent = G.under < CFG.underGrace ? `あと ${(CFG.underGrace - G.under).toFixed(1)} 秒でダメージ` : 'ダメージを受けています';
+}
 // 重力の切り替え
 function updateGravity(dt) {
   if (MP.on) { const per = CFG.lowTime + CFG.zeroTime, ph = ((performance.now() - MP.t0) / 1000) % per, z = ph >= CFG.lowTime; G.gT = z !== G.zero ? 0 : z ? per - ph : CFG.lowTime - ph; }
@@ -795,7 +804,7 @@ function rocketBlast(r) {
 // ───────── 1フレームの更新 ─────────
 function update(dt) {
   time += dt;
-  updateGravity(dt); if (MP.on) mpUpdate(dt); if (!(G.deadT > 0) && !MP.over) { const n = clamp(Math.ceil(pl.vel.length() * dt / .4), 1, 5); for (let i = 0; i < n; i++) movePlayer(dt / n); } /* 速いときも壁を抜けない */ updateGadgets(dt);
+  updateGravity(dt); if (MP.on) mpUpdate(dt); updateUnder(dt); if (state !== 'play') return; if (!(G.deadT > 0) && !MP.over) { const n = clamp(Math.ceil(pl.vel.length() * dt / .4), 1, 5); for (let i = 0; i < n; i++) movePlayer(dt / n); } /* 速いときも壁を抜けない */ updateGadgets(dt);
   G.spr += ((G.sprint ? 1 : 0) - G.spr) * (1 - Math.exp(-13 * dt));
   // 武器
   const w = WEAPONS[G.weapon];
@@ -913,7 +922,7 @@ function hud(dt) {
   r.strokeStyle = '#7deeff'; r.lineWidth = 2; for (let i = 0; i < 4; i++) { r.beginPath(); r.arc(75, 75, 72, i * Math.PI / 2 + .25, (i + 1) * Math.PI / 2 - .25); r.stroke(); }
   const s = Math.sin(pl.yaw), c = Math.cos(pl.yaw);
   const dot = (p, color, size) => { let dx = p.x - pl.pos.x, dz = p.z - pl.pos.z; let x = dx * c - dz * s, y = dx * s + dz * c; const l = Math.hypot(x, y), k = Math.min(1.25, 68 / (l || 1)); r.fillStyle = color; r.beginPath(); r.arc(75 + x * k, 75 + y * k, size, 0, 7); r.fill(); };
-  for (const e of enemies) if (!e.net || (e.alive && (mate(e.net) || time - e.shotAt < 1.2))) dot(e.m.position, '#' + new THREE.Color(e.T.color).getHexString(), { boss: 7, heavy: 5 }[e.type] || 3.5);
+  for (const e of enemies) if (!e.net || (e.alive && (mate(e.net) || time - e.shotAt < 1.2 || (G.zero && e.m.position.y < CFG.underY + 1.1)))) dot(e.m.position, '#' + new THREE.Color(e.T.color).getHexString(), { boss: 7, heavy: 5 }[e.type] || 3.5);
   for (const it of items) dot(it.m.position, '#fff', 2.5);
   r.fillStyle = '#fff'; r.beginPath(); r.moveTo(75, 69); r.lineTo(79, 80); r.lineTo(71, 80); r.fill();
 }
@@ -1344,5 +1353,5 @@ requestAnimationFrame(frame);
   await Promise.race([Promise.all(['400 20px "WDXL Lubrifont JP N"', '500 20px "M PLUS 1"', '400 20px Oxanium', '700 20px Oxanium'].map(f => document.fonts.load(f, t).catch(() => 0))), new Promise(r => setTimeout(r, 4000))]); }
 $('go').disabled = false; $('go').textContent = '出撃する';
 // 動作確認用
-window.__fps = { crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
+window.__fps = { CFG, updateUnder, underGrid, crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
 })();
