@@ -345,7 +345,7 @@ function heard(p, ref) {
   return { d, open, side, v: (open ? 1 : .62) / (1 + (d / ref) ** 1.5), cut: Math.max(450, 20000 * Math.exp(-d / 45) * (open ? 1 : .11) * (1 - back * (S.ear === 'sp' ? .72 : .45))) };
 }
 function at(n, p, v = 1, { ref = 20, ...o } = {}) {
-  if (!ac) return null; const h = heard(p, ref); if (o.foe && S.sview && h.v * v > .035) ears.push({ p: p.clone(), t: .8, v: clamp(h.v * v * 1.6, .25, 1), c: o.kind || '#fff' });
+  if (!ac) return null; const h = heard(p, ref); if (o.foe && !o.unseen && S.sview && h.v * v > .035) ears.push({ p: p.clone(), t: .8, v: clamp(h.v * v * 1.6, .25, 1), c: o.kind || '#fff' });
   return SOUND.play(n, { v: v * h.v, pos: arr(p), side: h.side, cut: h.cut, rev: clamp(.35 + h.d / 28, .35, 1.6), ...o });
 }
 const HUM = { drone: ['hdrone', .5, 8], chaser: ['hchaser', .75, 11], heavy: ['hheavy', .8, 13], boss: ['hboss', 1, 20], jet: ['jet', .6, 9] }, hums = new Map();
@@ -362,11 +362,11 @@ const GUNS = ['rifle', 'shotgun', 'launcher']; let reloadSnd = [];
 const stopReload = () => { for (const s of reloadSnd) try { s?.stop(); } catch {} reloadSnd = []; };
 const SFX = {
   shot: [() => play('rifle', .5), () => { play('shotgun', .85); play('pump', .34, { delay: .32 }); }, () => play('launcher', .8)],
-  foeShot: (i, p, m) => at(GUNS[i] || 'rifle', p, (i ? 1 : .8) * (m ? .5 : 1), { ref: 26, foe: !m, kind: '#ff7a4a' }),
+  foeShot: (i, p, m) => at(GUNS[i] || 'rifle', p, (i ? 1 : .8) * (m ? .5 : 1), { ref: 26, foe: !m, unseen: true }),
   impact: p => at('impact', p, .3, { jit: .15 }),
   hit: () => play('hit', .34, { rev: 0 }), head: () => play('head', .36, { rev: .3 }), kill: () => play('kill', .42, { rev: .3 }), down: p => at('down', p, .7),
   boom: (p, z) => at('boom', p, Math.min(1.15, .6 + z * .2), { ref: 30, rate: clamp(1.25 - z * .13, .7, 1.2) }),
-  hurt: () => play('hurt', .55, { rev: 0 }), enemy: (p, r) => at('enemy', p, .75, { rate: r, ref: 24, foe: true, kind: '#ff7a4a' }),
+  hurt: () => play('hurt', .55, { rev: 0 }), enemy: (p, r) => at('enemy', p, .75, { rate: r, ref: 24, foe: true, unseen: true }),
   alarm: p => p ? at('alarm', p, .7, { ref: 35 }) : play('alarm', .28), grav: on => play(on ? 'zero' : 'land0', .6), well: p => at('well', p, .9, { jit: 0 }), beam: p => at('beam', p, 1.2, { ref: 45 }),
   slide: () => play('slide', .4), swing: () => play('swing', .4), slash: () => play('slash', .55), slashHit: () => play('slashhit', .75), foeSlash: (p, m) => at('slash', p, m ? .4 : .9, { ref: 14, foe: !m, kind: '#ff4fc4' }), punch: () => play('punch', .7), dash: () => play('dash', .4), pad: () => play('pad', .5),
   step: v => play('step', v * .7, { jit: .08, rev: .5 }), foeStep: (p, v) => at('foestep', p, v, { jit: .08, ref: 10, foe: true, kind: '#7deeff' }), foeLand: (p, v) => at('land', p, v, { ref: 12, foe: true, kind: '#7deeff' }), foeJump: (p, v) => at('dash', p, v, { ref: 10, foe: true, kind: '#7deeff', rate: 1.25 }), foeReload: (p, v) => ['magout', 'magin', 'bolt'].forEach((n, i) => at(n, p, v, { ref: 8, foe: true, kind: '#7deeff', delay: [.1, .85, 1.25][i] })), jump: () => play('jump', .24), land: v => play('land', v),
@@ -958,7 +958,7 @@ function hud(dt) {
   r.strokeStyle = '#7deeff'; r.lineWidth = 2; for (let i = 0; i < 4; i++) { r.beginPath(); r.arc(75, 75, 72, i * Math.PI / 2 + .25, (i + 1) * Math.PI / 2 - .25); r.stroke(); }
   const s = Math.sin(pl.yaw), c = Math.cos(pl.yaw);
   const dot = (p, color, size) => { let dx = p.x - pl.pos.x, dz = p.z - pl.pos.z; let x = dx * c - dz * s, y = dx * s + dz * c; const l = Math.hypot(x, y), k = Math.min(1.25, 68 / (l || 1)); r.fillStyle = color; r.beginPath(); r.arc(75 + x * k, 75 + y * k, size, 0, 7); r.fill(); };
-  for (const e of enemies) if (!e.net || (e.alive && (mate(e.net) || time - e.shotAt < 1.2 || (G.zero && e.m.position.y < CFG.underY + 1.1)))) dot(e.m.position, '#' + new THREE.Color(e.T.color).getHexString(), { boss: 7, heavy: 5 }[e.type] || 3.5);
+  for (const e of enemies) if (!e.net || (e.alive && (mate(e.net) || (G.zero && e.m.position.y < CFG.underY + 1.1)))) dot(e.m.position, '#' + new THREE.Color(e.T.color).getHexString(), { boss: 7, heavy: 5 }[e.type] || 3.5);
   for (const it of items) dot(it.m.position, '#fff', 2.5);
   r.fillStyle = '#fff'; r.beginPath(); r.moveTo(75, 69); r.lineTo(79, 80); r.lineTo(71, 80); r.fill();
 }
@@ -1159,7 +1159,7 @@ function mpAvatar(id) { // 相手の姿
   const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
   m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.emissive.set(T.color); o.material.emissiveIntensity = mate(id) ? .17 : .075; } }); // 日陰でも見え、人ごとに色が違うようにする
   const sw = new THREE.Group(); for (const [k, c] of [[1, 2.2], [2.4, .35]]) { const q = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(c), transparent: k > 1, blending: k > 1 ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: k === 1, side: THREE.DoubleSide })); q.scale.set(1, 1.5, 1.5 * k); sw.add(q); const r = q.clone(); r.rotation.y = Math.PI / 2; r.scale.z *= .35; sw.add(r); } sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
-  e = { type: 'soldier', T, m, sw, slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, shotAt: -9, low: 0 }; enemies.push(e); return e;
+  e = { type: 'soldier', T, m, sw, slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
 }
 function mpRemove(id) { const i = enemies.findIndex(e => e.net === id); if (i >= 0) { scene.remove(enemies[i].m); enemies.splice(i, 1); } }
 const TEAM_SPAWN = [[0, 0, 28], [24, 3.2, 21], [-24, 3.2, 21]];
@@ -1320,7 +1320,7 @@ Object.assign(NET.handlers, {
   start(d, f) { if (f === 1 && Number.isFinite(d?.el)) mpStart(d.el, d); },
   end(d, f) { if (f === 1 && MP.on) mpEnd(); },
   p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
-  shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; e.shotAt = time; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
+  shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
   act(d, f) { const e = enemies.find(q => q.net === f); if (!MP.on || !e?.alive) return; if (d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); if (d === 2) { e.slashAt = time; SFX.foeSlash(e.m.position, mate(f)); } },
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
   fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
