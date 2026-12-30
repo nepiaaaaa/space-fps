@@ -3,7 +3,7 @@
 // 部屋を作った人が id 1 で、CPU の操作や得点の管理を受け持つ。
 window.FPSNet = (() => {
   const SERVER = ''; // 中継サーバーの場所。例: wss://space-fps-relay.example.workers.dev
-  const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', base = () => window.FPS_SERVER || SERVER;
+  const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', base = () => window.FPS_SERVER || (/\.workers\.dev$/.test(location.hostname) ? 'wss://' + location.host : SERVER); // Cloudflare で開いたときは同じ場所につなぐ
   const N = { id: 0, host: false, code: '', open: false, handlers: {}, onclose() {}, onleave() {}, onbot() {} };
   let ws = null, gen = 0, ev = [], fast = new Map(), last = 0, timer = 0, due = 0, ping = 0, heard = 0;
   const deliver = m => { try { N.handlers[m.k]?.(m.d, m.f); } catch (e) { console.warn('受信データを処理できません', m.k, e); } };

@@ -1,14 +1,14 @@
 // 宇宙FPS の対戦の中継サーバー(Cloudflare Workers + Durable Objects、無料プラン用)
 // 部屋ごとに Room が1つ動き、届いた内容をほかの参加者へ回す。参加者の IP アドレスは誰にも送らず、記録もしない。
 const MAX = 8, SIZE = 16384, RATE = 90, STALE = 45000; // 最大人数、1通の大きさ、1秒の通数、応答がない人を外すまで(ミリ秒)
-const okOrigin = (o, env) => o === 'null' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '') || (env.ALLOWED || '').split(',').includes(o);
+const okOrigin = (o, env, host) => o === 'https://' + host || o === 'null' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '') || (env.ALLOWED || '').split(',').includes(o);
 
 export default {
   async fetch(req, env) {
     const u = new URL(req.url), m = /^\/room\/([A-Z0-9]{6})$/.exec(u.pathname);
     if (!m) return new Response('space-fps relay', { status: u.pathname === '/' ? 200 : 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket only', { status: 426 });
-    if (!okOrigin(req.headers.get('Origin'), env)) return new Response('Forbidden', { status: 403 });
+    if (!okOrigin(req.headers.get('Origin'), env, u.host)) return new Response('Forbidden', { status: 403 });
     return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
   },
 };

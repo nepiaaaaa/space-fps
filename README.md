@@ -8,9 +8,7 @@
 
 ## 友達対戦の通信
 
-対戦の通信は、`server` フォルダの中継サーバー(Cloudflare Workers)を通ります。参加者どうしにIPアドレスは伝わりません。ゲームは名前と位置などを送りますが、中継サーバーのプログラムは内容もIPアドレスも保存しません。
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/nepiaaaaa/space-fps/tree/main/server)
+対戦の通信は、`server` フォルダの中継サーバー(Cloudflare Workers + Durable Objects)を通ります。参加者どうしにIPアドレスは伝わりません。ゲームは名前と位置などを送りますが、中継サーバーのプログラムは内容もIPアドレスも保存しません。
 
 ## 使っているもの
 

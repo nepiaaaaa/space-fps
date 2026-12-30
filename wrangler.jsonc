@@ -1,8 +1,10 @@
 {
-  "name": "space-fps-relay",
-  "main": "src/index.js",
+  // ゲームのページと、友達対戦の中継サーバーを1つにまとめて置く設定
+  "name": "space-fps",
+  "main": "server/src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "assets": { "directory": "." },
   "vars": { "ALLOWED": "https://nepiaaaaa.github.io" },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
