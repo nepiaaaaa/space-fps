@@ -1,5 +1,6 @@
 // 対戦相手さがし。ゲーム全体で1つだけ動き、待っている人を組にして、部屋への入場券を配る。レートもここで持つ。
-// 本人確認は、ブラウザーが作った合言葉のハッシュだけ。名前や IP アドレスは受け取らず、記録もしない。
+// 本人確認は、合言葉のハッシュで行う。合言葉は、ログインしていない人はブラウザーが作り、ログインした人には画面ごとにここで配る。
+// 保存するもの: r:本人 → レート / a:会社と利用者番号のハッシュ → 本人 / u:本人 → つないだ会社、ゲーム内の名前、使用中の合言葉 / s:合言葉のハッシュ → 本人。IP アドレスは記録しない。
 export const RULES = [ // 0 全員敵、1 1v1、2 2v2、3 3v3。rated: レート戦(CPU なし)
   { size: 0, need: 8, goal: 20, mins: 8, rated: true }, { size: 1, need: 2, goal: 10, mins: 5, rated: true },
   { size: 2, need: 4, goal: 20, mins: 8, rated: false }, { size: 3, need: 6, goal: 30, mins: 10, rated: false },
@@ -30,6 +31,7 @@ export const elo = res => res.map((a, i) => {
   return Math.max(100, Math.round(a.r + (a.g < 10 ? 40 : 24) * d / Math.max(1, res.length - 1)));
 });
 
+const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join(''), DEVICES = 10; // 同時にログインしておける画面の数
 const BENCH = 600000; // 不正で外された人が、次に相手を探せるまで(ミリ秒)
 export class Lobby {
   constructor(ctx, env) {
@@ -40,6 +42,21 @@ export class Lobby {
   put(ws, m) { try { ws.send(JSON.stringify(m)); } catch (e) { /* 切れた相手 */ } }
   set(ws, a) { try { ws.serializeAttachment(a); } catch (e) { /* 切れた相手 */ } }
   async card(k) { return (await this.ctx.storage.get('r:' + k)) || { r: [START, START], g: [0, 0] }; }
+  async who(key) { const h = await hash(key); return (await this.ctx.storage.get('s:' + h)) || h; } // 合言葉から本人を引く
+  async login({ p, sub, key }) { // 会社の番号と本人を結びつけ、この画面の合言葉を配る
+    const S = this.ctx.storage, a = 'a:' + await hash(`${p}:${sub}`), h = await hash(key), own = await S.get('s:' + h), known = await S.get(a); let k = known;
+    if (!k) { const u = own && await S.get('u:' + own); k = u && !u.l[p] ? own /* ログイン中なら、別の会社を同じ本人に足す */ : !own && !(await S.get('u:' + h)) ? h /* 初めてなら、今までのレートを引き継ぐ */ : hex(16); }
+    const u = (await S.get('u:' + k)) || { l: {}, s: [], name: '' }, tok = hex(16), th = await hash(tok); if (own) await this.out(own, h, own === k ? u : null);
+    u.l[p] = a; u.s.push(th); while (u.s.length > DEVICES) await S.delete('s:' + u.s.shift());
+    await S.put({ [a]: k, ['u:' + k]: u, ['s:' + th]: k }); return { key: tok };
+  }
+  async out(k, h, u) { const S = this.ctx.storage, w = u || await S.get('u:' + k); await S.delete('s:' + h); if (w) { w.s = w.s.filter(x => x !== h); if (!u) await S.put('u:' + k, w); } }
+  async account(op, d) {
+    const S = this.ctx.storage, h = await hash(d.key), k = await S.get('s:' + h), u = k && await S.get('u:' + k); if (!u) return { on: false };
+    if (op === 'who') { if (d.name && d.name !== u.name) { u.name = d.name; await S.put('u:' + k, u); } return { on: true, by: Object.keys(u.l), name: u.name }; }
+    if (op === 'logout') { await this.out(k, h); return { on: false }; }
+    if (op === 'erase') { await S.delete([...Object.values(u.l), ...u.s.map(x => 's:' + x), 'u:' + k, 'r:' + k]); return { on: false, erased: true }; } // つないだ会社の番号、名前、レートをすべて消す
+  }
   counts() { const w = [0, 0, 0, 0], p = [0, 0, 0, 0]; for (const [, a] of this.all()) if (a.m >= 0) w[a.m]++; for (const c in this.rooms) p[this.rooms[c].m] += this.rooms[c].n; return { w, p }; }
   tell(only) { const c = this.counts(), s = JSON.stringify(c); if (only) return this.put(only, [['_n', c]]); if (s === this.sent) return; this.sent = s; for (const [ws] of this.all()) this.put(ws, [['_n', c]]); }
   save() { const now = Date.now(); for (const c in this.rooms) if (now - this.rooms[c].at > (RULES[this.rooms[c].m].mins + 2) * 60000) delete this.rooms[c]; return this.ctx.storage.put('rooms', this.rooms); }
@@ -49,6 +66,8 @@ export class Lobby {
     if (u.pathname === '/count') { const d = await req.json(), r = this.rooms[d.code]; if (r) { if (d.over || d.n < 1) delete this.rooms[d.code]; else { r.n = d.n; } await this.save(); this.tell(); if (this.rooms[d.code]) await this.match(); } return json(0); } // 部屋からの知らせ(外からは届かない)
     if (u.pathname === '/bench') { const now = Date.now(); for (const [k, t] of this.bench) if (t < now) this.bench.delete(k); this.bench.set((await req.json()).k, now + BENCH); return json(0); }
     if (u.pathname === '/result') { const d = await req.json(), m = d.mode; const c = []; for (const x of d.res) c.push(await this.card(x.k)); const to = elo(d.res.map((x, i) => ({ r: c[i].r[m], g: c[i].g[m], s: x.s }))), out = d.res.map((x, i) => [c[i].r[m], to[i]]); for (let i = 0; i < c.length; i++) { c[i].r[m] = to[i]; c[i].g[m]++; await this.ctx.storage.put('r:' + d.res[i].k, c[i]); } return json(out); }
+    if (u.pathname === '/login') return json(await this.ctx.blockConcurrencyWhile(async () => this.login(await req.json()))); // ログイン(auth.js から。外からは届かない)
+    if (u.pathname === '/who' || u.pathname === '/logout' || u.pathname === '/erase') return json(await this.account(u.pathname.slice(1), await req.json()));
     const [client, ws] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(ws);
     if (u.searchParams.get('v') !== this.env.VER) { this.put(ws, [['_old']]); ws.close(1000, 'old'); }
     else if (this.all().length > 500) ws.close(1000, 'full');
@@ -59,7 +78,7 @@ export class Lobby {
     const now = Date.now(), b = this.busy.get(ws) || { t: now, n: 0 }; if (now - b.t > 10000) { b.t = now; b.n = 0; } this.busy.set(ws, b); if (++b.n > 30 || typeof data !== 'string' || data.length > 500) { this.gone(ws); try { ws.close(1000, 'rate'); } catch (e) { /* もう切れている */ } return; }
     let q; try { q = JSON.parse(data); } catch (e) { return; } if (!Array.isArray(q) || !ws.deserializeAttachment()) return; const [op, d] = q;
     if (op === 'x') { this.set(ws, { ...ws.deserializeAttachment(), m: -1, s: now }); this.tell(); return; }
-    if ((op !== 'q' && op !== 'me') || !/^[a-f0-9]{32}$/.test(d?.key)) return; const k = await hash(d.key), c = await this.card(k); if (!ws.deserializeAttachment()) return;
+    if ((op !== 'q' && op !== 'me') || !/^[a-f0-9]{32}$/.test(d?.key)) return; const k = await this.who(d.key), c = await this.card(k); if (!ws.deserializeAttachment()) return;
     this.put(ws, [['_me', c]]); if (op === 'me' || !(Number.isInteger(d.mode) && RULES[d.mode])) return;
     const till = this.bench.get(k); if (till > now) { this.put(ws, [['_bench', Math.ceil((till - now) / 60000)]]); return; }
     for (const [o, a] of this.all()) if (o !== ws && a.k === k && a.m >= 0) { this.set(o, { ...a, m: -1 }); this.put(o, [['_dup']]); } // 同じ人が2つの画面で待つのを防ぐ

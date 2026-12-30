@@ -43,7 +43,8 @@ window.FPSNet = (() => {
   N.enter = (code, tok) => connect(code, false, tok); // 相手さがしで決まった部屋へ
   N.leave = () => { if (N.open) flush(); N.info = null; gen++; clearInterval(ping); clearTimeout(timer); timer = 0; ev = []; fast.clear(); N.open = false; N.id = 0; N.host = false; const s = ws; ws = null; if (s) { s.onclose = s.onerror = s.onmessage = null; try { s.close(1000); } catch {} } };
   // 相手さがし。画面を開いている間だけつなぎ、待っている人数を受け取る
-  let key = ''; try { key = localStorage.getItem('spacefps.key') || ''; } catch {} if (!/^[a-f0-9]{32}$/.test(key)) { key = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('spacefps.key', key); } catch {} } // レートの持ち主を見分ける合言葉。ほかの人には見せない
+  let key = ''; const okKey = /^[a-f0-9]{32}$/, newKey = () => { key = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('spacefps.key', key); } catch {} };
+  const readKey = () => { let k = ''; try { k = localStorage.getItem('spacefps.key') || ''; } catch {} if (okKey.test(k)) key = k; else if (!key) newKey(); }; readKey(); // レートの持ち主を見分ける合言葉。ほかの人には見せない
   const L = N.lobby = { on: false, up: false, want: -1, ping: 0, retry: 0, ws: null, onnews() {} };
   const say = (op, d) => { if (L.ws?.readyState === 1) L.ws.send(JSON.stringify([op, d])); };
   L.open = () => {
@@ -55,6 +56,16 @@ window.FPSNet = (() => {
   L.join = m => { L.want = m; if (L.up) say('q', { key, mode: m }); else L.open(); };
   L.cancel = () => { L.want = -1; say('x', 0); };
   L.close = () => { L.on = L.up = false; L.want = -1; clearTimeout(L.retry); clearInterval(L.ping); const s = L.ws; L.ws = null; if (s) { s.onclose = s.onerror = s.onmessage = null; try { s.close(1000); } catch {} } };
+  // ログイン。公開ページで開いたときだけ使える。結果は別ウィンドウが localStorage に書き、storage の知らせで受け取る
+  const A = N.auth = { list: [], me: { on: false }, onchange() {} }, home = location.protocol === 'https:' || !!window.FPS_AUTH;
+  const post = async (op, d) => { const r = await fetch('/auth/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...d }) }); if (!r.ok) throw new Error(op + ' ' + r.status); return r.json(); };
+  const again = () => { if (L.up && L.want < 0) say('me', { key, mode: -1 }); }; // レートの表示を取り直す
+  A.load = async name => { if (!home) return; try { if (!A.list.length) { const l = await (await fetch('/auth/list')).json(); A.list = Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } if (!A.list.length) return; A.me = await post('me', { name }); } catch { return; } A.onchange(''); };
+  A.login = async p => { // 先に空の窓を開く(押した直後でないと、ブラウザーに止められる)
+    const w = window.open('about:blank', 'fps-login', 'popup,width=520,height=720'); try { const { url } = await post('start', { p, pop: !!w }); if (w) w.location.href = url; else location.href = url; A.onchange('開いた画面でログインしてください。'); } catch { w?.close(); A.onchange('ログインの準備ができませんでした。少し待ってから、もう一度押してください。'); }
+  };
+  A.end = async op => { try { await post(op); } catch { A.onchange('通信できませんでした。もう一度押してください。'); return; } newKey(); A.me = { on: false }; again(); A.onchange(op === 'erase' ? 'アカウントとレートを削除しました。' : 'ログアウトしました。'); };
+  addEventListener('storage', async e => { if (e.key !== 'spacefps.login' || !e.newValue) return; readKey(); if (e.newValue.startsWith('no')) { A.onchange('ログインしませんでした。'); return; } await A.load(); again(); A.onchange('ログインしました。', true); });
   addEventListener('pagehide', () => { L.close(); N.leave(); });
   return N;
 })();

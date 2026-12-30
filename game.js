@@ -1404,7 +1404,7 @@ async function mpConnect(fn, label) {
   try { await fn(); MP.match = NET.info && { ...NET.info, at: performance.now() }; MP.solo = false; MP.bots = []; MP.players.clear(); MP.players.set(NET.id, { name: myName, k: 0, d: 0 }); if (!NET.host) NET.send('hello', { name: myName }, 1); else { MP.size = MP.match ? MP.match.size : +$('d-mode').value; setTeams(); } if (document.hidden) NET.send('away', 1); $('n-msg').textContent = ''; } catch (e) { console.warn(e); if (document.pointerLockElement) document.exitPointerLock(); $('n-msg').textContent = e.message; $('p-net').hidden || NET.lobby.open(); }
   $('n-make').disabled = $('n-join').disabled = false; mpRoom();
 }
-$('n-open').onclick = () => { NET.lobby.open(); $('d-bots').value = DM.bots; $('p-main').hidden = true; $('p-net').hidden = false; $('n-name').value = myName; mpRoom(); $('n-name').focus(); };
+$('n-open').onclick = () => { NET.lobby.open(); NET.auth.load(); $('d-bots').value = DM.bots; $('p-main').hidden = true; $('p-net').hidden = false; $('n-name').value = myName; mpRoom(); $('n-name').focus(); };
 $('n-back').onclick = () => { NET.lobby.close(); NET.leave(); $('p-net').hidden = true; $('p-main').hidden = false; $('n-open').focus(); };
 $('n-make').onclick = () => { $('d-bots').value = '0'; roomLock = false; mpConnect(() => NET.create(), '部屋を作っています…'); };
 $('n-join').onclick = () => { const c = $('n-num').value.trim(); if (c.length < 6) { $('n-msg').textContent = '6文字の部屋番号を入れてください。'; return; } mpConnect(() => NET.join(c), '部屋につないでいます…'); };
@@ -1459,6 +1459,17 @@ setInterval(() => { // 全員そろうか8秒たったら、自動で始める
   if (NET.host && (humans() >= m.n || w > 8000)) { if (!m.rated || humans() > 1) { dmStart(); return; } }
   if (w > (NET.host ? 9000 : 16000)) { mpQuit(); findMatch(m.mode); $('n-msg').textContent = '相手がつながらなかったため、もう一度探しています。'; }
 }, 300);
+// ログイン: 対戦画面の名前の下に出す。各社の設定が済んでいるときだけ
+const LOGIN = { google: 'Google', discord: 'Discord', apple: 'Apple' }; let eraseAt = -9e9;
+function drawLogin() {
+  const A = NET.auth, by = (A.me.by || []).filter(p => LOGIN[p]), box = $('a-btns'); $('a-row').hidden = !A.list.length; box.textContent = '';
+  $('a-info').textContent = A.me.on ? `ログイン中(${by.map(p => LOGIN[p]).join('、')})` : 'ログイン(レートと名前を引き継げます)';
+  const add = (t, f, sub) => { const b = document.createElement('button'); b.textContent = t; if (sub) b.className = 'sub'; b.onclick = f; box.append(b); };
+  for (const p of A.list) if (LOGIN[p] && !by.includes(p)) add(A.me.on ? `${LOGIN[p]}も追加` : LOGIN[p], () => A.login(p), A.me.on);
+  if (A.me.on) { add('ログアウト', () => A.end('logout'), true); const sure = performance.now() - eraseAt < 6000; add(sure ? '本当に削除する' : '削除', () => { if (performance.now() - eraseAt < 6000) { eraseAt = -9e9; A.end('erase'); } else { eraseAt = performance.now(); $('n-msg').textContent = 'アカウントを削除すると、レートも消えて元に戻せません。続けるなら「本当に削除する」を押してください。'; drawLogin(); setTimeout(drawLogin, 6100); } }, true); }
+}
+NET.auth.onchange = (msg, fresh) => { if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); };
+$('n-name').addEventListener('change', () => { if (NET.auth.me.on) NET.auth.load(cleanName($('n-name').value)); });
 function drawFind() {
   const m = FIND.mode, s = Math.floor((performance.now() - FIND.at) / 1000), n = FIND.n ? Math.max(1, FIND.n.w[m]) : 0; $('q-title').textContent = `${MNAME[m]} の相手を探しています  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   $('q-n').textContent = n || '…'; $('q-need').textContent = `/ ${NEED[m]}人`; $('q-note').textContent = !NET.lobby.up ? '対戦サーバーにつないでいます…' : m > 1 ? '12秒待ってもそろわなければ、空いた枠にCPUを入れて始めます。あとから来た人は、CPUと交代で入ります。' : m ? 'レートが近い人から探し、待つほど範囲を広げます。1分たつと、レートに関係なく当たります。' : 'レートが近い人を集めています。8人そろうとすぐ、3人なら15秒、2人なら30秒ほどで始まります。';
