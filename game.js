@@ -422,20 +422,37 @@ const VM_FOV = 64;
 const guns = ['rifle', 'shotgun', 'launcher', 'blade'].map((n, i) => {
   const g = new THREE.Group(), m = models[n]; g.add(m);
   m.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.receiveShadow = false;
-    if (o.material.name === 'glow') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[i].color).lerp(new THREE.Color(0xffffff), i === 3 ? .5 : 0).multiplyScalar(1.7) });
+    if (o.material.name === 'glow') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[i].color).lerp(new THREE.Color(0xffffff), i === 3 ? .55 : 0).multiplyScalar(i === 3 ? 2 : 1.7) });
     else if (o.material.name === 'dot') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, .35, .2) });
     else o.material.envMapIntensity = 1.3; });
   g.scale.setScalar(.8); g.visible = false; vm.add(g); return g;
 });
-// ブレードの光のにじみと、振った軌跡
-const glowGeo = (() => { const s = new THREE.Shape([[-.026, .13], [-.029, .3], [-.022, .5], [.004, .66], [.02, .7], [.0118, .4], [.0118, .17]].map(p => new THREE.Vector2(...p))); const g = new THREE.ShapeGeometry(s); return g.rotateY(-Math.PI / 2); })();
-const bladeGlow = [1.7, 2.6].map(k => { const m = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); m.scale.set(1, 1 + k * .015, k); m.position.y = -.006 * k; m.frustumCulled = false; guns[3].children[0].add(m); return m; });
-guns[3].rotation.order = 'YXZ';
-const trail = (() => {
-  const g = new THREE.RingGeometry(.3, .98, 40, 1, 0, 1.8), n = g.attributes.position.count, c = new Float32Array(n * 3), q = new THREE.Color(WEAPONS[3].color);
-  for (let i = 0; i < n; i++) { const k = (i % 41 / 40) ** 2 * (i > 40 ? 1 : .15); c.set([q.r * k, q.g * k, q.b * k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide })); m.frustumCulled = false; m.visible = false; m.rotation.order = 'YXZ'; vm.add(m); return m;
+// ブレードの刃先のにじみ、斬った軌跡、斬り口の光
+const EDGE = [[.13, -.029], [.22, -.033], [.34, -.037], [.46, -.0375], [.56, -.035], [.625, -.031], [.665, -.026], [.705, -.0195]]; // 刃先の(高さ, z)。blender/weapons.py の EDGE と同じ
+const strip = (rows, side = 0) => { // 2点の組を並べた帯。1つ目が明るく、2つ目へ消えていく
+  const p = [], c = [], ix = [], q = new THREE.Color(WEAPONS[3].color); rows.forEach(([a, b, k = 1], i) => { p.push(...a, ...b); c.push(q.r * k, q.g * k, q.b * k, 0, 0, 0); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix); return g;
+};
+const addMat = o => new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, ...o });
+const bladeArm = models.blade.getObjectByName('arm'), bladeGlow = [[-1, .02, .5], [1, .02, .4]].map(([d, w, k]) => { // 刃先から外と内へ広がる、ふちのない光
+  const end = EDGE.length - 1, m = new THREE.Mesh(strip(EDGE.map(([y, z], i) => [[.0004, y, z], [.0004, y + (i === end ? w * .9 : 0), z + d * w * (i === 0 || i === end ? .25 : 1)], k * (i === 0 ? .2 : i === end ? .5 : 1)])), addMat({ vertexColors: true })); m.frustumCulled = false; models.blade.add(m); return m;
+});
+const ARC = 26, arcMat = (depth) => new THREE.ShaderMaterial({ // u: 0 が今の刃、1 が古いほう。v: 0 が根もと、1 が切っ先
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: depth, side: THREE.DoubleSide, uniforms: { col: { value: new THREE.Color(WEAPONS[3].color) }, a: { value: 1 }, seed: { value: 0 } },
+  vertexShader: 'varying vec2 k; void main() { k = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: `varying vec2 k; uniform vec3 col; uniform float a, seed; float h(float x) { return fract(sin(x * 91.7 + seed) * 4373.1); } float n(float x) { float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.), f * f * (3. - 2. * f)); }
+    void main() { vec2 q = clamp(k, 0., 1.); /* ふちでは範囲をわずかに外れ、pow が壊れて画面が黒くなる */ float tail = max(1. - q.x, 1e-4), st = n(q.y * 34.) * .65 + n(q.y * 90.) * .35, rim = smoothstep(.86, .965, q.y) * (1. - smoothstep(.975, 1., q.y)), body = smoothstep(.12, .95, q.y) * (1. - smoothstep(.97, 1., q.y)); // 筋の入った薄い膜と、切っ先の鋭い線
+      float s = body * pow(tail, 1.7) * mix(.16, .62, st * st) + rim * pow(tail, .8) * 1.5 + body * exp(-q.x * 16.) * .7; vec3 c = mix(col, vec3(1.), clamp(rim * tail * 1.1 + exp(-q.x * 22.) * .6, 0., .92)); gl_FragColor = vec4(clamp(c * s * a * 1.5, 0., 8.), 1.); }` });
+const arcGeo = () => { const g = new THREE.BufferGeometry(), uv = [], ix = []; for (let i = 0; i <= ARC; i++) { uv.push(i / ARC, 0, i / ARC, 1); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); } g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((ARC + 1) * 6), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); return g; };
+const trail = new THREE.Mesh(arcGeo(), arcMat(false)); trail.frustumCulled = false; trail.visible = false; trail.renderOrder = 2; vm.add(trail);
+const foeArc = (() => { const g = arcGeo(), p = g.attributes.position; for (let i = 0; i <= ARC; i++) { const a = -1.25 + i / ARC * 2.5; p.setXYZ(i * 2, Math.sin(a) * .5, 0, Math.cos(a) * .5); p.setXYZ(i * 2 + 1, Math.sin(a) * 1.55, 0, Math.cos(a) * 1.55); } return g; })(); // ほかの人が斬ったときの弧
+const cuts = [], cutTex = (() => { // 両端が細くとがった光の線
+  const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d'), d = x.createImageData(256, 32); for (let i = 0; i < 256; i++) for (let j = 0; j < 32; j++) { const u = Math.abs(i - 127.5) / 127.5, v = Math.abs(j - 15.5) / 15.5, w = (1 - u) ** .8, q = Math.max(0, 1 - v / Math.max(.03, w)), a = Math.min(1, q ** 3 + (v < w * .16 ? 1 : 0)) * (1 - u ** 4); d.data.set([255, 255, 255, a * 255], (j * 256 + i) * 4); } x.putImageData(d, 0, 0); return new THREE.CanvasTexture(c);
 })();
+function addCut(p, roll) { // 斬り口。白い線がのびて消え、色の線が少し遅れて残る
+  for (const [c, w, l, t] of [[new THREE.Color(1.6, 1.35, 1.55), .13, 3.1, .13], [new THREE.Color(WEAPONS[3].color).multiplyScalar(1.1), .42, 2.6, .26]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), addMat({ map: cutTex, color: c, depthTest: false })); m.position.copy(p); m.quaternion.copy(camera.quaternion); m.rotateZ(roll); scene.add(m); cuts.push({ m, w, l, t, T: t }); }
+}
+function updateCuts(dt) { for (let i = cuts.length - 1; i >= 0; i--) { const q = cuts[i]; if ((q.t -= dt) <= 0) { scene.remove(q.m); q.m.geometry.dispose(); q.m.material.dispose(); cuts.splice(i, 1); continue; } const k = 1 - q.t / q.T; q.m.scale.set(q.l * (1 - (1 - k) ** 4), q.w * (1 - k) ** 1.5, 1); q.m.material.opacity = 1 - k * k; } }
 const muzzleTex = (() => { // ふちがぼけた小さな光
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.22, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
@@ -769,6 +786,7 @@ function addStrike(p, ghost) {
   m.position.copy(p); m.position.y += 80; m.scale.set(.05, 1, .05); scene.add(m); strikes.push({ m, p, t: .9, ghost }); SFX.alarm(p);
 }
 function updateGadgets(dt) {
+  updateCuts(dt);
   for (let i = grens.length - 1; i >= 0; i--) {
     const g = grens[i], p = g.m.position; g.v.y -= G.grav * dt; const sp = g.v.length(), d = v1.copy(g.v).divideScalar(sp || 1), t = rayBoxes(p, d, sp * dt + .15);
     burst(p, 0x9a5cff, 1, 1, .12, .3); let stick = t < sp * dt + .15; for (const e of enemies) if (e.m.position.distanceTo(p) < e.T.r + .5) stick = true;
@@ -809,8 +827,8 @@ function slashUpdate(dt) {
   if (!(G.slashT > 0)) return; G.slashT -= dt; if (G.deadT > 0 || !blade()) { G.slashT = 0; return; }
   const w = WEAPONS[3], o = eyePos().clone(), d = camera.getWorldDirection(V()), to = G.slashTo; let hit = null;
   if (to && enemies.includes(to)) { const q = V().subVectors(to.m.position, o); if (!G.zero) q.y = 0; const l = q.length(); if (l > 1.7) { q.divideScalar(l); const n = pl.vel.dot(q); if (n < 19) pl.vel.addScaledVector(q, 19 - n); } }
-  for (const e of [...enemies]) { if (G.slashed.has(e)) continue; const q = reachOf(e, o, d); if (!q || q.l > CFG.bladeReach || (q.a < .5 && q.l > 1)) continue; G.slashed.add(e); hit = e.m.position.clone(); burst(hit, w.color, 14, 7, .1, .35); e.vel.addScaledVector(d, 4); damageEnemy(e, MP.on ? w.pvp : w.dmg, false, 6); }
-  if (hit) { SFX.slashHit(); flash(hit, w.color, 30); shake = Math.max(shake, .2); }
+  for (const e of [...enemies]) { if (G.slashed.has(e)) continue; const q = reachOf(e, o, d); if (!q || q.l > CFG.bladeReach || (q.a < .5 && q.l > 1)) continue; G.slashed.add(e); hit = e.m.position.clone(); addCut(hit.clone().addScaledVector(d, -.5), G.slashS > 0 ? .5 : -.36); burst(hit, w.color, 10, 7, .05, .3); burst(hit, 0xffffff, 8, 11, .03, .22); e.vel.addScaledVector(d, 4); damageEnemy(e, MP.on ? w.pvp : w.dmg, false, 6); }
+  if (hit) { SFX.slashHit(); flash(hit, w.color, 30); shake = Math.max(shake, .28); }
 }
 function melee() {
   if (blade()) return slash();
@@ -910,11 +928,26 @@ function placeCamera(dt) {
   muzzle.position.set(.2 - G.zoom * .2, -.15 + G.zoom * .04, -.95);
 }
 
-function drawBlade(g) { // 構えと振り。左右交互に振る
-  const t = time - (G.slashAt ?? -9), s = G.slashS || 1, w = clamp(t / .04, 0, 1) * (1 - clamp((t - .2) / .2, 0, 1)) ** 2, p = 1 - (1 - clamp(t / .2, 0, 1)) ** 2.2, run = G.spr, mix = (a, b) => a + (b - a) * w, yaw = .08 + s * (-.72 + p * 1.44); // w: 振りの姿勢の強さ、p: 振りの進み
-  g.position.set(mix(.25 + Math.cos(G.bob * .8) * (.008 + run * .03), s * (.18 - p * .36) + .06), mix(-.27 - G.swap * .9 - run * .02 + Math.sin(G.bob * 1.6) * (.006 + run * .014), -.2 + s * (.03 - p * .06)), mix(-.52, -.5));
-  g.rotation.set(mix(-.5 - run * .35, -1.42), mix(.12, yaw), mix(.42 + run * .25, 0)); g.children[0].rotation.y = mix(0, 1.35); // 腕はいつも右側から出す
-  if (t < .3) { trail.visible = true; trail.position.set(0, -.17, -.3); trail.rotation.set(-Math.PI / 2 + .1, 0, 0); trail.scale.set(s, 1, 1); trail.rotation.z = 0; const a = yaw * s + Math.PI / 2 - 1.8; trail.rotation.set(-Math.PI / 2 + .1, a * s, s * .12); trail.material.opacity = clamp(t / .05, 0, 1) * (1 - clamp((t - .1) / .2, 0, 1)) * .6; }
+// 刃の向き D と、刃先が進む向き T から姿勢を作る
+const bD = V(), bT = V(), bX = V(), bM = new THREE.Matrix4(), bQ = new THREE.Quaternion(), bQ2 = new THREE.Quaternion(), bP = V(), bP2 = V(), ARM0 = V(.19, -.42, .665).normalize();
+const bladeQ = (D, T, q) => { bX.crossVectors(T, D).normalize(); T.crossVectors(D, bX).normalize().negate(); return q.setFromRotationMatrix(bM.makeBasis(bX, D, T)); };
+const SWING = [[.42, .2, 2.95], [-.3, 2.95, .12]]; // 右上から左下、次は左上から右下。[軌道の傾き, 始まりの角度, 終わりの角度]
+function swingAt(k, s, pos, q) { // 振りの k(0〜1) のときの手の位置と姿勢
+  const [f, a0, a1] = SWING[s > 0 ? 0 : 1], a = a0 + (a1 - a0) * k, c = Math.cos(a), n = Math.sin(a), d = a1 > a0 ? 1 : -1; // R: 右、F: 奥の少し上
+  bD.set(c * Math.cos(f), c * Math.sin(f) + n * .36, -n * .93).normalize(); bT.set(-n * Math.cos(f), -n * Math.sin(f) + c * .36, -c * .93).multiplyScalar(d);
+  pos.set(.13, -.27, -.36).addScaledVector(bD, .2); return bladeQ(bD, bT, q);
+}
+function drawBlade(g) { // 構えと振り。交互に振る
+  const t = time - (G.slashAt ?? -9), s = G.slashS || 1, T = .17, e = x => 1 - (1 - clamp(x / T, 0, 1)) ** 2.4, w = clamp(t / .025, 0, 1) * (1 - THREE.MathUtils.smoothstep(t, .21, .4)), run = G.spr, sw = G.swap;
+  bD.set(.1 - run * .5, .9 - run * .25, -.42 - run * .1).normalize(); bT.set(-.8, .05, -.6); bladeQ(bD, bT, g.quaternion); // 構え: 右手に立てて持ち、刃の広い面をこちらに見せる
+  g.position.set(.37 + Math.cos(G.bob * .8) * (.007 + run * .025), -.31 - sw * .9 - run * .03 + Math.sin(G.bob * 1.6) * (.006 + run * .014) + Math.sin(time * 1.7) * .002, -.56);
+  if (w > 0) { swingAt(e(t), s, bP, bQ); g.position.lerp(bP, w); g.quaternion.slerp(bQ, w); }
+  if (bladeArm) { bP.set(.62, -.85, .12).sub(g.position).normalize(); bladeArm.quaternion.setFromUnitVectors(ARM0, bP).premultiply(bQ2.copy(g.quaternion).invert()); } // 前腕はいつも右下から出す
+  const fl = 1 + Math.sin(time * 31) * .05 + Math.sin(time * 47) * .04 + (t < .25 ? .9 : 0); for (const m of bladeGlow) m.material.color.setScalar(fl);
+  if (t < .3) { // 軌跡は、刃が実際に通った場所をつないで描く
+    trail.visible = true; const p = trail.geometry.attributes.position, end = Math.min(t, T); for (let i = 0; i <= ARC; i++) { swingAt(e(Math.max(0, end - i / ARC * .13)), s, bP, bQ); bP2.set(0, .2, -.03).multiplyScalar(.8).applyQuaternion(bQ).add(bP); p.setXYZ(i * 2, bP2.x, bP2.y, bP2.z); bP2.set(0, .735, -.022).multiplyScalar(.8).applyQuaternion(bQ).add(bP); p.setXYZ(i * 2 + 1, bP2.x, bP2.y, bP2.z); }
+    p.needsUpdate = true; trail.material.uniforms.a.value = clamp(t / .02, 0, 1) * (1 - clamp((t - T * .8) / (.3 - T * .8), 0, 1)) ** 1.4; trail.material.uniforms.seed.value = (G.slashAt || 0) % 50;
+  }
 }
 
 // ───────── 画面表示 ─────────
@@ -1158,12 +1191,15 @@ const vec = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite) 
 const nameOf = id => MP.players.get(id)?.name ?? '?';
 let myName = ''; try { myName = localStorage.getItem('spacefps.name') || ''; } catch {}
 const blinkOn = () => time * 5 % 1 < .55; // 復活直後の無敵の点滅(1秒に5回)
+const foeSteel = new THREE.MeshStandardMaterial({ color: 0x4a4f58, metalness: .8, roughness: .35 }), foeBlade = (() => { const h = new THREE.Shape([...EDGE.map(([y, z]) => [z, y]), [-.0165, .705], [.0205, .625], [.026, .13]].map(p => new THREE.Vector2(...p))); return new THREE.ExtrudeGeometry(h, { depth: .009, bevelEnabled: false }).translate(0, 0, -.0045).rotateY(-Math.PI / 2).scale(1.5, 1.5, 1.5); })();
+const foeEdge = strip([...EDGE.map(([y, z]) => [[0, y, z], [0, y, z - .05]])]);
 function mpAvatar(id) { // 相手の姿
   let e = enemies.find(q => q.net === id); if (e) return e;
   const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
   m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.emissive.set(T.color); o.material.emissiveIntensity = mate(id) ? .17 : .075; } }); // 日陰でも見え、人ごとに色が違うようにする
-  const sw = new THREE.Group(); for (const [k, c] of [[1, 2.2], [2.4, .35]]) { const q = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(c), transparent: k > 1, blending: k > 1 ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: k === 1, side: THREE.DoubleSide })); q.scale.set(1, 1.5, 1.5 * k); sw.add(q); const r = q.clone(); r.rotation.y = Math.PI / 2; r.scale.z *= .35; sw.add(r); } sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
-  e = { type: 'soldier', T, m, sw, shield: { visible: false }, /* 無敵の間 true */ slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
+  const sw = new THREE.Group(), body = new THREE.Mesh(foeBlade, foeSteel); sw.add(body); for (const x of [0, Math.PI / 2]) { const q = new THREE.Mesh(foeEdge, addMat({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })); q.rotation.y = x; q.scale.set(1.5, 1.5, x ? .7 : 1.5); sw.add(q); }
+  const arc = new THREE.Mesh(foeArc, arcMat(true)); arc.position.set(0, .3, .1); arc.visible = false; m.add(arc); sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
+  e = { type: 'soldier', T, m, sw, arc, shield: { visible: false }, /* 無敵の間 true */ slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
 }
 function mpRemove(id) { const i = enemies.findIndex(e => e.net === id); if (i >= 0) { scene.remove(enemies[i].m); enemies.splice(i, 1); } }
 const TEAM_SPAWN = [[0, 0, 28], [24, 3.2, 21], [-24, 3.2, 21]];
@@ -1235,8 +1271,8 @@ function mpUpdate(dt) {
     const old = e.m.position, x = old.x, z = old.z; e.low += ((q.f & 2 ? 1 : 0) - e.low) * (1 - Math.exp(-14 * dt)); old.set(pos.x, pos.y + 1.1 - e.low * .45, pos.z); e.m.rotation.set(0, p.y + dy * k + Math.PI, 0); const sp = Math.min(14, Math.hypot(old.x - x, old.z - z) / Math.max(dt, .001));
     e.sp = (e.sp || 0) + (sp - (e.sp || 0)) * (1 - Math.exp(-10 * dt)); e.ph += e.sp * dt * 1.5; const [a, c, sa, sc] = e.m.userData.legs, amp = Math.min(.8, e.sp * .11) * (1 - e.low), w = e.ph * 1.4, L = e.low;
     if (q.f & 1) { a.rotation.x = Math.sin(w) * amp - amp * .15 - L * 1.3; c.rotation.x = -Math.sin(w) * amp - amp * .15 - L * .5; sa.rotation.x = Math.max(0, Math.cos(w)) * amp * 1.5 + .08 + L * 1.5; sc.rotation.x = Math.max(0, -Math.cos(w)) * amp * 1.5 + .08 + L * 1.7; } else { a.rotation.x = -.55; c.rotation.x = -.1; sa.rotation.x = .9; sc.rotation.x = .6; }
-    { const on = !(e.shield.visible = !!(b[b.length - 1].f & 16)) || blinkOn(); for (const c of e.m.children) c.visible = on; }
-    if (e.sw.visible = !!(q.f & 8) && (!e.shield.visible || blinkOn())) { const s = clamp((time - e.slashAt) / .24, 0, 1), on = s < 1 ? 1 : 0; e.sw.rotation.set(on ? 1.4 : .7, on ? 1.2 - s * 2.4 : 0, 0); }
+    { const on = !(e.shield.visible = !!(b[b.length - 1].f & 16)) || blinkOn(); for (const c of e.m.children) c.visible = on; e.arc.visible = false; }
+    if (e.sw.visible = !!(q.f & 8) && (!e.shield.visible || blinkOn())) { const s = clamp((time - e.slashAt) / .24, 0, 1), on = s < 1 ? 1 : 0; e.sw.rotation.set(on ? 1.4 : .7, on ? 1.2 - s * 2.4 : 0, 0); if (on) { e.arc.visible = true; e.arc.scale.x = -1; e.arc.rotation.set(0, 0, .3); e.arc.material.uniforms.a.value = (1 - s) ** 1.3 * .9; } }
     e.flash = Math.max(0, e.flash - dt * 7); e.m.userData.eye.color.set(e.T.color).multiplyScalar(2.4 + e.flash * 5); e.m.updateMatrixWorld();
     if (e.alive) { const h = enemyHit(camera.position, v1, e).t; if (h < near_) { near_ = h; aim = nameOf(e.net); aimMate = mate(e.net); } if (mate(e.net)) nameTag(e); }
   }
