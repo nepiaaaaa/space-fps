@@ -94,10 +94,17 @@
     <select id="d-mode" hidden><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
     <div id="n-in">
       <label class="row"><span>名前</span><input id="n-name" type="text" maxlength="12" autocomplete="off"></label>
+      <div class="row" id="q-row"><span id="q-info">オンラインの相手と遊ぶ</span><button id="q-go">相手を探す</button></div>
       <div class="row"><span>1人で遊ぶ(相手はCPU)</span><button id="n-solo">すぐ始める</button></div>
       <div class="row"><span>友達と遊ぶ</span><button id="n-make">部屋を作る</button></div>
       <div class="row"><label for="n-num">友達の部屋に入る</label><span><input id="n-num" type="text" maxlength="6" placeholder="番号6文字" autocomplete="off" spellcheck="false"> <button id="n-join">入る</button></span></div>
       <p class="hint">部屋を作ると出てくる番号を友達に伝えます(最大8人)。通信は中継サーバーを通るので、ほかの人にIPアドレスは伝わりません。</p>
+    </div>
+    <div id="n-find" hidden>
+      <p id="q-title"></p>
+      <p id="q-count"><b id="q-n">1</b> <span id="q-need"></span></p>
+      <p class="hint" id="q-note"></p>
+      <button id="q-stop" class="sub">やめる</button>
     </div>
     <div id="n-opts" class="cols">
       <section><label class="row" id="d-brow"><span>CPUの人数</span><select id="d-bots"><option value="0">0人</option><option value="1">1人</option><option value="2">2人</option><option value="3">3人</option><option value="4">4人</option><option value="5">5人</option><option value="6">6人</option><option value="7">7人</option></select></label>

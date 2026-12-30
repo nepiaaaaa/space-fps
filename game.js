@@ -1177,7 +1177,7 @@ function mpSpawn(first) {
   Object.assign(G, { hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, nades: 1, reload: 0, slideT: 0, streak: 0, strike: 0, ammo: WEAPONS.map(w => w.mag), res: WEAPONS.map(w => w.reserve === Infinity ? Infinity : 3) }); if (first) clearInput(); G.trigger = false; $('dead').hidden = true;
   G.eyeH = 1.6; G.stepUp = 0; G.nextShot = time + .35; placeCamera(0); // 視点もすぐ復活場所へ移す。残っていると、倒れた場所から1発撃ってしまう
 }
-function mpStart(elapsed, o) { if (o) { PVP.goal = clamp(o.goal | 0, 1, 99) || 20; PVP.minutes = clamp(o.min | 0, 1, 60) || 10; MP.size = clamp(o.size | 0, 0, 3); }
+function mpStart(elapsed, o) { if (o) { PVP.goal = clamp(o.goal | 0, 1, 99) || 20; PVP.minutes = clamp(o.min | 0, 1, 60) || 10; MP.rate = null; MP.alone = false; MP.size = clamp(o.size | 0, 0, 3); }
   // 試合開始(途中参加もここから)
   initAudio(); reset(); G.breakT = 0; MP.on = true; MP.over = false; MP.t0 = performance.now() - elapsed; const z = (elapsed / 1000) % (CFG.lowTime + CFG.zeroTime) >= CFG.lowTime; G.zero = z; G.grav = z ? 0 : CFG.gravLow;
   if (elapsed < 1000) { MP.score = [0, 0]; for (const p of MP.players.values()) p.k = p.d = 0; }
@@ -1200,11 +1200,11 @@ function mpScore(dead, by, head) {
 }
 function mpFinish() { if (!NET.host || MP.over) return; mpSync(); NET.send('end', 0); mpEnd(); }
 function mpEnd() {
-  if (MP.over) return; MP.over = true; clearInput(); $('dead').hidden = true; $('board').hidden = false; mpBoard(); const top = mpRank()[0]; { const t = teamOf(NET.id), [x, y] = MP.score; banner(MP.size ? (x === y ? '引き分け' : (x > y ? 0 : 1) === t ? '勝利' : '敗北') : top?.[0] === NET.id ? '勝利' : `${top?.[1].name ?? ''} の勝ち`); } SFX.wave();
+  if (MP.over) return; MP.over = true; clearInput(); $('dead').hidden = true; $('board').hidden = false; mpBoard(); const top = mpRank()[0]; { const t = teamOf(NET.id), [x, y] = MP.score; banner(MP.alone ? '相手が抜けたため勝利' : MP.size ? (x === y ? '引き分け' : (x > y ? 0 : 1) === t ? '勝利' : '敗北') : top?.[0] === NET.id ? '勝利' : `${top?.[1].name ?? ''} の勝ち`); } SFX.wave();
   setTimeout(() => { if (MP.on && MP.over) { $('board').hidden = true; mpMenu(true); } }, 6000);
 }
 function mpQuit(msg) { // 部屋を出る
-  NET.leave(); MP.bots = []; MP.on = MP.menu = MP.over = MP.solo = MP.busy = false; for (const t of tags) t.hidden = true; MP.players.clear(); reset(); state = 'menu'; $('hud').hidden = $('board').hidden = $('dead').hidden = true; if (document.pointerLockElement) document.exitPointerLock();
+  MP.match = null; NET.leave(); MP.bots = []; MP.on = MP.menu = MP.over = MP.solo = MP.busy = false; for (const t of tags) t.hidden = true; MP.players.clear(); reset(); state = 'menu'; $('hud').hidden = $('board').hidden = $('dead').hidden = true; if (document.pointerLockElement) document.exitPointerLock();
   $('menu').hidden = false; $('p-main').hidden = $('p-set').hidden = true; $('p-net').hidden = false; mpRoom(); $('n-msg').textContent = msg || '';
 }
 const mpRank = () => [...MP.players].sort((a, b) => b[1].k - a[1].k || a[1].d - b[1].d);
@@ -1216,14 +1216,15 @@ function mpBoard() {
   $('board').innerHTML = `<table>${MP.size ? [m, 1 - m].map((t, i) => `<tr class="t${i}"><th>${i ? '敵' : '味方'} <b>${MP.score[t]}</b></th>${th}${rows(mpRank().filter(x => x[1].t === t))}`).join('') : `<tr><th>プレイヤー</th>${th}${rows(mpRank())}`}</table>`;
 }
 function mpSync(to = 0) { NET.send('sync', { on: MP.on && !MP.over, el: performance.now() - MP.t0, size: MP.size, goal: PVP.goal, min: PVP.minutes, sc: MP.score, p: [...MP.players].map(([id, p]) => [id, p.name, p.k, p.d, p.t ?? -1]) }, to); }
-let sendT = 0, syncT = 0, tagUsed = 0; const tags = [], tagV = V();
+let sendT = 0, syncT = 0, tagUsed = 0, lastP = [], lastSent = -9; const tags = [], tagV = V();
 function nameTag(e) { // 味方の名前は壁ごしでも見える
   const t = tags[tagUsed] ??= $('tags').appendChild(document.createElement('span')); tagUsed++; tagV.copy(e.m.position); tagV.y += 1.15; camera.updateMatrixWorld(); tagV.project(camera); const ok = tagV.z < 1 && Math.abs(tagV.x) < 1.05 && Math.abs(tagV.y) < 1.05; t.hidden = !ok; if (!ok) return;
   const n = nameOf(e.net); if (t.textContent !== n) t.textContent = n; t.style.transform = `translate(${((tagV.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - tagV.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)`;
 }
 function mpUpdate(dt) {
   if (G.deadT > 0) { G.deadT -= dt; $('dead-t').textContent = Math.max(1, Math.ceil(G.deadT)); if (G.deadT <= 0 && !MP.over) mpSpawn(); }
-  if ((sendT -= dt) <= 0) { sendT = 1 / 20; NET.send('p', [...arr(pl.pos), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), (G.ground ? 1 : 0) | (pl.low ? 2 : 0) | (G.deadT > 0 ? 0 : 4) | (blade() ? 8 : 0)], 0, true); }
+  if ((sendT -= dt) <= 0) { sendT = 1 / 20; const p = [...arr(pl.pos), +pl.yaw.toFixed(3), +pl.pitch.toFixed(3), (G.ground ? 1 : 0) | (pl.low ? 2 : 0) | (G.deadT > 0 ? 0 : 4) | (blade() ? 8 : 0)]; // 動いていない間と、倒れている間は、送る回数を減らして無料枠を長く使う
+    if (NET.host && MP.bots.length || p.some((v, i) => v !== lastP[i]) && !(G.deadT > 0 && !(lastP[5] & 4)) || time - lastSent > .25) { lastP = p; lastSent = time; NET.send('p', p, 0, true); } }
   if (NET.host && !MP.over) { if ((syncT -= dt) <= 0) { syncT = 2; mpSync(); } if (mpLeft() <= 0) mpFinish(); }
   if (NET.host && !MP.over) for (const b of MP.bots) { botUpdate(b, dt); if (MP.over) break; }
   const now = performance.now() - 130; let aim = '', aimMate = false; tagUsed = 0; // 0.13秒前の位置を、前後の記録からなめらかに求める
@@ -1243,16 +1244,23 @@ function mpUpdate(dt) {
 }
 let roomLock = false; // 新しい入室を止めているか
 function mpRoom() { // 部屋の画面
-  const inR = NET.open || MP.solo, play = MP.on && !MP.over, md = +$('d-mode').value, tm = inR ? MP.size : md; $('n-in').hidden = $('n-back').hidden = inR; $('n-room').hidden = !inR; $('n-opts').hidden = $('d-modes').hidden = inR && (!NET.host || play); $('n-share').hidden = MP.solo; $('n-leave').textContent = MP.solo ? 'やめる' : '部屋を出る';
+  const M = MP.match, inR = NET.open || MP.solo, find = !inR && FIND.mode >= 0, play = MP.on && !MP.over, md = +$('d-mode').value, tm = inR ? MP.size : md; $('n-in').hidden = $('n-back').hidden = inR; $('n-room').hidden = !inR; $('n-opts').hidden = $('d-modes').hidden = inR && (!NET.host || play); $('n-share').hidden = MP.solo || !!M; $('n-leave').textContent = MP.solo ? 'やめる' : '部屋を出る';
   for (const b of document.querySelectorAll('#d-modes button')) b.setAttribute('aria-pressed', +b.value === md); $('d-brow').hidden = md > 0; $('d-info').textContent = md ? `${md}人対${md}人のチーム戦です。チームの合計撃破数で競います。空いた枠にはCPUが入り、味方の弾は当たりません。` : 'デスマッチ(個人戦)です。自分以外は全員敵で、先に決めた人数を倒した人が勝ちます。最大8人まで遊べます。'; $('d-info').hidden = $('d-modes').hidden;
+  $('n-find').hidden = !find; if (find) { for (const k of ['n-in', 'n-back', 'n-opts', 'd-modes', 'd-info']) $(k).hidden = true; drawFind(); return; } if (M) $('n-opts').hidden = $('d-modes').hidden = $('d-info').hidden = true;
+  for (const b of document.querySelectorAll('#d-modes button')) { const i = +b.value, c = FIND.n, t = c ? `待ち ${c.w[i]}人・対戦中 ${c.p[i]}人` : ''; b.innerHTML = `${MNAME[i]}<small>${inR ? '' : t}</small>`; }
+  if (!inR) $('q-info').innerHTML = `オンラインの相手と遊ぶ${md < 2 && FIND.me ? ` <b>レート ${FIND.me.r[md] | 0}</b>(${FIND.me.g[md] | 0}戦)` : md < 2 ? '(レート戦)' : '(1人で入れます)'}`;
   if (!inR) return;
-  const li = ([id, p]) => `<li>${esc(p.name)}${id === 1 && !MP.solo ? '(部屋の主)' : ''}${id === NET.id ? '(自分)' : ''}${NET.host && !MP.solo && id > 1 && id < 100 ? ` <button class="kick" data-id="${id}" title="この人を部屋から外す">外す</button>` : ''}</li>`, all = [...MP.players], wait = all.filter(x => !(x[1].t >= 0));
+  const li = ([id, p]) => `<li>${esc(p.name)}${id === 1 && !MP.solo && !M ? '(部屋の主)' : ''}${id === NET.id ? '(自分)' : ''}${NET.host && !MP.solo && !M && id > 1 && id < 100 ? ` <button class="kick" data-id="${id}" title="この人を部屋から外す">外す</button>` : ''}</li>`, all = [...MP.players], wait = all.filter(x => !(x[1].t >= 0));
   $('n-code').textContent = NET.code; $('n-list').innerHTML = tm ? [0, 1].map(t => `<div class="tm t${t}"><h3>${t ? '赤' : '青'}チーム</h3><ul>${all.filter(x => x[1].t === t).map(li).join('')}${play ? '' : '<li class="cpu">CPU</li>'.repeat(Math.max(0, tm - all.filter(x => x[1].t === t).length))}</ul></div>`).join('') + (wait.length ? `<div class="tm"><h3>次の試合から</h3><ul>${wait.map(li).join('')}</ul></div>` : '') : `<ul>${all.map(li).join('')}</ul>`;
   for (const b of document.querySelectorAll('#n-list .kick')) b.onclick = () => { if (b.dataset.sure) { NET.send('kick', +b.dataset.id); roomLock = true; mpRoom(); } else { b.dataset.sure = 1; b.textContent = '本当に外す'; } };
-  $('n-lock').hidden = !NET.host || MP.solo; $('n-lock').textContent = roomLock ? '入室を再開する' : '新しい入室を止める';
-  const lone = !MP.solo && humans() < 2; $('n-swap').hidden = !tm || play || MP.solo || !(teamOf(NET.id) >= 0);
+  $('n-lock').hidden = !NET.host || MP.solo || !!M; $('n-lock').textContent = roomLock ? '入室を再開する' : '新しい入室を止める';
+  const lone = !MP.solo && humans() < 2; $('n-swap').hidden = !tm || play || MP.solo || !!M || !(teamOf(NET.id) >= 0);
   $('n-go').hidden = !play && !NET.host; $('n-go').textContent = play ? '試合に戻る' : MP.over ? 'もう一度対戦する' : '対戦を始める'; $('n-go').disabled = !play && !tm && MP.players.size < 2 && !+$('d-bots').value;
   $('n-wait').textContent = play || MP.solo ? '' : NET.host ? (lone ? '番号を友達に伝えて、入ってくるのを待ってください。CPUだけを相手に始めることもできます。' : 'そろったら始めてください。途中からでも入れます。') : MP.busy ? '試合中です。満員なので、終わったら次の試合から入ります。' : '部屋の主が始めるのを待っています。';
+  if (M) { // 相手さがしで入った部屋
+    const r = MP.rate; $('n-go').hidden = !MP.on; $('n-go').disabled = false; $('n-go').textContent = play ? '試合に戻る' : '次の相手を探す'; $('n-leave').textContent = '抜ける';
+    $('n-wait').innerHTML = MP.over ? (r ? `<span id="n-rate">レート ${r.from | 0} → <b>${r.to | 0}</b>(${r.to >= r.from ? '+' : ''}${r.to - r.from})</span>` : '') : play ? (M.rated ? 'レート戦です。途中で抜けると最下位の扱いになり、レートが下がります。' : '') : `${MNAME[M.mode]}  ${humans()} / ${M.n}人がつながりました。まもなく始まります。`;
+  }
 }
 // CPU の対戦相手。部屋の主のところで動き、ほかの人からは普通のプレイヤーと同じに見える
 const BOT_LV = [{ acc: .13, react: .75, turn: 4, speed: 5.8 }, { acc: .23, react: .42, turn: 7, speed: 7.2 }, { acc: .38, react: .22, turn: 11, speed: 8.6 }];
@@ -1324,7 +1332,7 @@ Object.assign(NET.handlers, {
   },
   start(d, f) { if (f === 1 && Number.isFinite(d?.el)) mpStart(d.el, d); },
   end(d, f) { if (f === 1 && MP.on) mpEnd(); },
-  p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
+  p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; else if (l && t - l.t > 110) e.buf.push({ ...l, t: t - 50 }); /* 止まっていた人が動き出したとき、間のびさせない */ e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
   shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
   act(d, f) { const e = enemies.find(q => q.net === f); if (!MP.on || !e?.alive) return; if (d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); if (d === 2) { e.slashAt = time; SFX.foeSlash(e.m.position, mate(f)); } },
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
@@ -1336,18 +1344,18 @@ Object.assign(NET.handlers, {
   well(d) { const p = vec(d?.p); if (p && MP.on) addWell(p, true); }, strike(d) { const p = vec(d?.p); if (p && MP.on) { addStrike(p, true); banner('軌道砲が来る'); } },
 });
 NET.onleave = id => {
-  const t = teamOf(id); MP.players.delete(id); mpRemove(id); if (NET.host && !(MP.on && !MP.over)) setTeams();
-  if (NET.host && MP.on && !MP.over && MP.size && t >= 0) { addBot(t); mpAvatar(MP.bots[MP.bots.length - 1].id); }
+  const t = teamOf(id), rated = MP.match?.rated; if (rated && MP.on && !MP.over && humans() <= 2) MP.alone = true; MP.players.delete(id); mpRemove(id); if (NET.host && !(MP.on && !MP.over)) setTeams();
+  if (NET.host && MP.on && !MP.over && MP.size && t >= 0 && !rated) { addBot(t); mpAvatar(MP.bots[MP.bots.length - 1].id); }
   if (MP.on && !MP.over) mpBoard(); mpRoom(); if (NET.host) mpSync(); };
-NET.onclose = msg => mpQuit(msg);
+NET.onclose = msg => { const m = MP.match, again = m && !MP.over && (!m.rated || !MP.on); mpQuit(m && !again ? MP.over ? '' : msg : msg); if (again) { findMatch(m.mode); $('n-msg').textContent = '相手との接続が切れたため、もう一度探しています。'; } };
 async function mpConnect(fn, label) {
   myName = cleanName($('n-name').value); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {}
   $('n-msg').textContent = label; $('n-make').disabled = $('n-join').disabled = true;
-  try { await fn(); MP.solo = false; MP.bots = []; MP.players.clear(); MP.players.set(NET.id, { name: myName, k: 0, d: 0 }); if (!NET.host) NET.send('hello', { name: myName }, 1); else { MP.size = +$('d-mode').value; setTeams(); } $('n-msg').textContent = ''; } catch (e) { console.warn(e); $('n-msg').textContent = e.message; }
+  try { await fn(); MP.match = NET.info && { ...NET.info, at: performance.now() }; MP.solo = false; MP.bots = []; MP.players.clear(); MP.players.set(NET.id, { name: myName, k: 0, d: 0 }); if (!NET.host) NET.send('hello', { name: myName }, 1); else { MP.size = MP.match ? MP.match.size : +$('d-mode').value; setTeams(); } $('n-msg').textContent = ''; } catch (e) { console.warn(e); $('n-msg').textContent = e.message; $('p-net').hidden || NET.lobby.open(); }
   $('n-make').disabled = $('n-join').disabled = false; mpRoom();
 }
-$('n-open').onclick = () => { $('d-bots').value = DM.bots; $('p-main').hidden = true; $('p-net').hidden = false; $('n-name').value = myName; mpRoom(); $('n-name').focus(); };
-$('n-back').onclick = () => { NET.leave(); $('p-net').hidden = true; $('p-main').hidden = false; $('n-open').focus(); };
+$('n-open').onclick = () => { NET.lobby.open(); $('d-bots').value = DM.bots; $('p-main').hidden = true; $('p-net').hidden = false; $('n-name').value = myName; mpRoom(); $('n-name').focus(); };
+$('n-back').onclick = () => { NET.lobby.close(); NET.leave(); $('p-net').hidden = true; $('p-main').hidden = false; $('n-open').focus(); };
 $('n-make').onclick = () => { $('d-bots').value = '0'; roomLock = false; mpConnect(() => NET.create(), '部屋を作っています…'); };
 $('n-join').onclick = () => { const c = $('n-num').value.trim(); if (c.length < 6) { $('n-msg').textContent = '6文字の部屋番号を入れてください。'; return; } mpConnect(() => NET.join(c), '部屋につないでいます…'); };
 $('n-num').onkeydown = e => { if (e.key === 'Enter') $('n-join').click(); };
@@ -1356,7 +1364,7 @@ const humans = () => [...MP.players.keys()].filter(i => i < 100).length, DM = { 
 try { Object.assign(DM, JSON.parse(localStorage.getItem('spacefps.dm') || '{}')); } catch {}
 for (const k in DM) { const e = $('d-' + k); e.value = DM[k]; if (!e.value) e.selectedIndex = 0; e.onchange = () => { DM[k] = e.value; try { localStorage.setItem('spacefps.dm', JSON.stringify(DM)); } catch {} if (k === 'mode' && !(MP.on && !MP.over)) { MP.size = +e.value; if (NET.host) { setTeams(); mpSync(); } } mpRoom(); }; }
 function setTeams() { // 人をチームに割り振る。入りきらない人は次の試合まで待つ
-  const n = MP.size, c = [0, 0]; for (const id of [...MP.players.keys()]) if (id >= 100) MP.players.delete(id); MP.bots = [];
+  const n = MP.size, c = [0, 0]; if (NET.host) MP.players = new Map([...MP.players].sort((a, b) => a[0] - b[0])); for (const id of [...MP.players.keys()]) if (id >= 100) MP.players.delete(id); MP.bots = [];
   for (const p of MP.players.values()) { if (!n || !(p.t >= 0) || c[p.t] >= n) p.t = -1; else c[p.t]++; }
   if (n) for (const p of MP.players.values()) if (p.t < 0) { const t = c[0] <= c[1] ? 0 : 1; if (c[t] < n) { p.t = t; c[t]++; } }
 }
@@ -1366,20 +1374,42 @@ function swapTeam(id) {
 }
 function addBot(t) {
   const used = new Set(MP.bots.map(b => b.id)); let i = 0; while (used.has(112 - i)) i++;
-  MP.bots.push({ id: 112 - i, L: BOT_LV[$('d-level').value] || BOT_LV[1], p: V(), v: V(), yaw: 0, hp: 0, deadT: .01 }); MP.players.set(112 - i, { name: BOT_NAMES[i % 7] + ' CPU', k: 0, d: 0, t });
+  MP.bots.push({ id: 112 - i, L: BOT_LV[MP.match ? 1 : $('d-level').value] || BOT_LV[1], p: V(), v: V(), yaw: 0, hp: 0, deadT: .01 }); MP.players.set(112 - i, { name: BOT_NAMES[i % 7] + ' CPU', k: 0, d: 0, t });
 }
 function dmStart() { // 部屋の主が試合を始める
-  MP.size = +$('d-mode').value; setTeams(); const o = { el: 0, goal: +$('d-goal').value, min: +$('d-min').value, size: MP.size };
-  if (MP.size) for (const t of [0, 1]) { let c = [...MP.players.values()].filter(p => p.t === t).length; while (c++ < MP.size) addBot(t); }
+  const M = MP.match; MP.size = M ? M.size : +$('d-mode').value; setTeams(); const o = { el: 0, goal: M ? M.goal : +$('d-goal').value, min: M ? M.mins : +$('d-min').value, size: MP.size };
+  if (M?.rated) { if (humans() < 2) return; } // レート戦に CPU は入れない
+  else if (MP.size) for (const t of [0, 1]) { let c = [...MP.players.values()].filter(p => p.t === t).length; while (c++ < MP.size) addBot(t); }
   else { const n = Math.min(Math.max(+$('d-bots').value, MP.solo ? 1 : 0), 8 - humans()); if (humans() + n < 2) return; for (let i = 0; i < n; i++) addBot(-1); }
   for (const b of MP.bots) b.first = true; mpSync(); NET.send('start', o); mpStart(0, o);
 }
 for (const b of document.querySelectorAll('#d-modes button')) b.onclick = () => { $('d-mode').value = b.value; $('d-mode').onchange(); };
 $('n-swap').onclick = () => { if (NET.host) swapTeam(NET.id); else NET.send('team', 0, 1); };
-$('n-go').onclick = () => { if (MP.on && !MP.over) return mpMenu(false); if (NET.host) dmStart(); };
-$('n-solo').onclick = () => { myName = cleanName($('n-name').value); try { localStorage.setItem('spacefps.name', myName); } catch {} NET.offline(); MP.solo = true; MP.players.clear(); MP.players.set(1, { name: myName, k: 0, d: 0 }); $('n-msg').textContent = ''; dmStart(); };
+$('n-go').onclick = () => { if (MP.on && !MP.over) return mpMenu(false); if (MP.match) { const m = MP.match.mode; mpQuit(); return findMatch(m); } if (NET.host) dmStart(); };
+$('n-solo').onclick = () => { NET.lobby.close(); myName = cleanName($('n-name').value); try { localStorage.setItem('spacefps.name', myName); } catch {} NET.offline(); MP.solo = true; MP.players.clear(); MP.players.set(1, { name: myName, k: 0, d: 0 }); $('n-msg').textContent = ''; dmStart(); };
 $('n-lock').onclick = () => { roomLock = !roomLock; NET.send('lock', roomLock ? 1 : 0); mpRoom(); };
-$('n-leave').onclick = () => mpQuit();
+$('n-leave').onclick = () => { mpQuit(); NET.lobby.open(); };
+// 相手さがし(マッチ)。待っている人数とレートは、対戦の画面を開いている間だけ受け取る
+const FIND = { mode: -1, at: 0, n: null, me: null }, MNAME = ['全員敵', '1v1', '2v2', '3v3'], NEED = [8, 2, 4, 6];
+function findMatch(mode) { myName = cleanName($('n-name').value || myName); try { localStorage.setItem('spacefps.name', myName); } catch {} initAudio(); FIND.mode = mode; FIND.at = performance.now(); $('n-msg').textContent = ''; NET.lobby.join(mode); mpRoom(); }
+function stopFind() { FIND.mode = -1; NET.lobby.cancel(); mpRoom(); }
+$('q-go').onclick = () => findMatch(+$('d-mode').value); $('q-stop').onclick = stopFind;
+NET.lobby.onnews = (k, d) => {
+  if (k === '_n') FIND.n = d; if (k === '_me') FIND.me = d; if (k === '_down') { FIND.n = null; }
+  if (k === '_dup') { FIND.mode = -1; $('n-msg').textContent = 'ほかの画面で相手を探しているため、こちらは止めました。'; } if (k === '_old') { FIND.mode = -1; $('n-msg').textContent = 'ゲームが新しくなりました。ページを読み込み直してください。'; }
+  if (k === '_match' && d?.code) { FIND.mode = -1; NET.lobby.close(); SFX.wave(); mpConnect(() => NET.enter(d.code, d.tok), '相手が見つかりました。つないでいます…'); }
+  if (!$('p-net').hidden) mpRoom();
+};
+NET.onrate = d => { if (!MP.match || !Number.isFinite(d?.to)) return; MP.rate = d; const n = d.to - d.from; if (MP.over) banner(`${$('banner').textContent}  レート ${d.to}(${n >= 0 ? '+' : ''}${n})`); mpRoom(); };
+setInterval(() => { // 全員そろうか8秒たったら、自動で始める
+  if (FIND.mode >= 0) drawFind(); const m = MP.match; if (!m || !NET.open || MP.on) return; const w = performance.now() - m.at;
+  if (NET.host && (humans() >= m.n || w > 8000)) { if (!m.rated || humans() > 1) { dmStart(); return; } }
+  if (w > (NET.host ? 9000 : 16000)) { mpQuit(); findMatch(m.mode); $('n-msg').textContent = '相手がつながらなかったため、もう一度探しています。'; }
+}, 300);
+function drawFind() {
+  const m = FIND.mode, s = Math.floor((performance.now() - FIND.at) / 1000), n = FIND.n ? Math.max(1, FIND.n.w[m]) : 0; $('q-title').textContent = `${MNAME[m]} の相手を探しています  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('q-n').textContent = n || '…'; $('q-need').textContent = `/ ${NEED[m]}人`; $('q-note').textContent = !NET.lobby.up ? '対戦サーバーにつないでいます…' : m > 1 ? '12秒待ってもそろわなければ、空いた枠にCPUを入れて始めます。あとから来た人は、CPUと交代で入ります。' : m ? 'レートが近い人から探し、待つほど範囲を広げます。1分たつと、レートに関係なく当たります。' : 'レートが近い人を集めています。8人そろうとすぐ、3人なら15秒、2人なら30秒ほどで始まります。';
+}
 
 // ───────── メインループ ─────────
 reset(); showBest(); showSettings(); applyGraphics(); sun.shadow.needsUpdate = true;
