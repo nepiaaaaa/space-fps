@@ -3,6 +3,7 @@
 import { Referee } from './referee.js';
 import { Lobby, RULES } from './lobby.js';
 import { auth } from './auth.js';
+import { shop, testing } from './shop.js';
 export { Lobby };
 const VER = '3'; // 通信の決まりの版。古いページからの接続は断る
 const MAX = 8, SIZE = 16384, RATE = 90, STALE = 45000; // 最大人数、1通の大きさ、1秒の通数、応答がない人を外すまで(ミリ秒)
@@ -11,7 +12,8 @@ const okOrigin = (o, env, host) => o === 'https://' + host || o === 'null' || /^
 export default {
   async fetch(req, env) {
     const u = new URL(req.url), m = /^\/room\/([A-Z0-9]{6})$/.exec(u.pathname), lob = u.pathname === '/lobby';
-    if (u.pathname.startsWith('/auth/')) return auth(req, env, u, async (op, d) => (await env.LOBBY.get(env.LOBBY.idFromName('main')).fetch('https://lobby/' + op, { method: 'POST', body: JSON.stringify(d) })).json());
+    const ask = async (op, d) => (await env.LOBBY.get(env.LOBBY.idFromName('main')).fetch('https://lobby/' + op, { method: 'POST', body: JSON.stringify(d) })).json();
+    if (u.pathname.startsWith('/auth/')) return auth(req, env, u, ask); if (u.pathname.startsWith('/shop/')) return shop(req, env, u, ask);
     if (!m && !lob) return new Response('space-fps relay', { status: u.pathname === '/' ? 200 : 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket only', { status: 426 });
     if (!okOrigin(req.headers.get('Origin'), env, u.host)) return new Response('Forbidden', { status: 403 });
@@ -57,9 +59,19 @@ export class Room {
   lobby(path, d) { return this.env.LOBBY.get(this.env.LOBBY.idFromName('main')).fetch('https://lobby/' + path, { method: 'POST', body: JSON.stringify(d) }); }
   count(over) { if (this.mt) this.ctx.waitUntil(this.lobby('count', { code: this.mt.code, n: this.peers().size, over }).catch(() => {})); }
   over(l) { // 試合が終わった。レート戦なら結果を記録して、本人に知らせる
-    if (!this.mt) return; const mt = this.mt, id2k = this.ks; this.count(true); if (!RULES[mt.mode].rated || !l || l.length < 2) return;
+    this.give(); if (!this.mt) return; const mt = this.mt, id2k = this.ks; this.count(true); if (!RULES[mt.mode].rated || !l || l.length < 2) return;
     const res = l.map(x => ({ id: x.id, k: id2k.get(x.id), s: x.s })).filter(x => x.k); if (res.length < 2) return;
     this.ctx.waitUntil((async () => { const r = await (await this.lobby('result', { mode: mt.mode, res })).json(); res.forEach((x, i) => { const p = this.peers().get(x.id), a = p && p.deserializeAttachment(); if (a && a.k === x.k) this.put(p, [['_rate', { mode: mt.mode, from: r[i][0], to: r[i][1] }]]); }); })().catch(e => console.log('rate', e)));
+  }
+  give() { // 試合の結果からバトルパスのXPを渡す。結果はサーバーが数えたもので、1分に満たない試合は数えない
+    const m = this.ref.m, now = Date.now(), min = m ? (now - m.t0) / 60000 : 0; if (min < 1) return; const top = Math.max(...(m.size ? m.score : [...m.e.values()].map(e => e.k))), l = [];
+    for (const [id, ws] of this.peers()) { const a = ws.deserializeAttachment(), e = m.e.get(id); if (!a?.u || !e || (m.size && e.t < 0)) continue; const win = m.size ? m.score[e.t] === top && m.score[0] !== m.score[1] : e.k === top && top > 0; l.push({ id, u: a.u, x: Math.round(Math.min(min, 10) * 30 + Math.min(e.k, 30) * 20 + (win ? 100 : 0)) }); }
+    if (l.length) this.ctx.waitUntil((async () => { const r = await (await this.lobby('xp', { l })).json(); l.forEach((x, i) => { const p = this.peers().get(x.id), a = p?.deserializeAttachment(); if (a?.u === x.u) this.put(p, [['_xp', r[i]]]); }); })().catch(e => console.log('xp', e)));
+  }
+  look(ws, id, key) { // 装備を持ち主の記録から読み、部屋の全員に知らせる。持っていないスキンは使えない
+    const t = Date.now(), first = !ws.deserializeAttachment().lo; if (!/^[a-f0-9]{32}$/.test(key) || t - (ws.looked || 0) < 800) return; ws.looked = t;
+    this.ctx.waitUntil((async () => { const r = await (await this.lobby('look', { key, test: testing(this.env) })).json(); if (this.peers().get(id) !== ws) return; ws.serializeAttachment({ ...ws.deserializeAttachment(), u: r.u, lo: r.lo });
+      for (const [q, w] of this.peers()) { if (q !== id) this.put(w, [['look', r.lo, id, 0]]); const lo = w.deserializeAttachment()?.lo; if (first && q !== id && lo) this.put(ws, [['look', lo, q, 0]]); } })().catch(e => console.log('look', e)));
   }
   webSocketMessage(ws, data) {
     const a = ws.deserializeAttachment(), id = a && a.id, peers = this.peers(), now = Date.now(); if (!id || peers.get(id) !== ws) return;
@@ -72,6 +84,7 @@ export class Room {
       const to = m[0] === 'hello' || m[0] === 'team' ? this.hid : m[2] | 0, as = m[3] | 0, f = id === this.hid && as >= 100 && as < 200 ? as : id; // 送り主は接続から決め、なりすましを防ぐ。CPU の番号は部屋の主だけが使える
       if (as >= 100 && id !== this.hid) continue; // 引き継ぎの直後に届いた、前の主の CPU の動き
       if (this.mt && (m[0] === 'kick' || m[0] === 'lock')) continue; // 相手さがしの部屋では、部屋の主も人を外せない
+      if (m[0] === 'look') { this.look(ws, id, m[1]); continue; }
       if (m[0] === 'away') { const x = ws.deserializeAttachment(); if (!!x.a !== !!m[1]) { ws.serializeAttachment({ ...x, a: !!m[1] }); this.elect(); } continue; } // 画面を裏に回した、戻した
       if (id === this.hid && m[0] === 'kick') { if (m[1] !== id && m[1] > 0 && m[1] < 100) { this.eject(m[1] | 0, '_kick'); this.lock(ws, true); } continue; }
       if (id === this.hid && m[0] === 'lock') { this.lock(ws, !!m[1]); continue; }

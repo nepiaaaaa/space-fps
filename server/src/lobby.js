@@ -1,6 +1,9 @@
 // 対戦相手さがし。ゲーム全体で1つだけ動き、待っている人を組にして、部屋への入場券を配る。レートもここで持つ。
 // 本人確認は、合言葉のハッシュで行う。合言葉は、ログインしていない人はブラウザーが作り、ログインした人には画面ごとにここで配る。
-// 保存するもの: r:本人 → レート / a:会社と利用者番号のハッシュ → 本人 / u:本人 → つないだ会社、ゲーム内の名前、使用中の合言葉 / s:合言葉のハッシュ → 本人。IP アドレスは記録しない。
+// 保存するもの: r:本人 → レート / a:会社と利用者番号のハッシュ → 本人 / u:本人 → つないだ会社、ゲーム内の名前、使用中の合言葉 / s:合言葉のハッシュ → 本人
+// i:本人 → 持ち物、装備、XP / o:注文番号 → 注文 / y:支払い番号 → 注文番号。IP アドレスは記録しない。
+import './items.js';
+const F = globalThis.FPSItems;
 export const RULES = [ // 0 全員敵、1 1v1、2 2v2、3 3v3。rated: レート戦(CPU なし)
   { size: 0, need: 8, goal: 20, mins: 8, rated: true }, { size: 1, need: 2, goal: 10, mins: 5, rated: true },
   { size: 2, need: 4, goal: 20, mins: 8, rated: false }, { size: 3, need: 6, goal: 30, mins: 10, rated: false },
@@ -55,7 +58,19 @@ export class Lobby {
     const S = this.ctx.storage, h = await hash(d.key), k = await S.get('s:' + h), u = k && await S.get('u:' + k); if (!u) return { on: false };
     if (op === 'who') { if (d.name && d.name !== u.name) { u.name = d.name; await S.put('u:' + k, u); } return { on: true, by: Object.keys(u.l), name: u.name }; }
     if (op === 'logout') { await this.out(k, h); return { on: false }; }
-    if (op === 'erase') { await S.delete([...Object.values(u.l), ...u.s.map(x => 's:' + x), 'u:' + k, 'r:' + k]); return { on: false, erased: true }; } // つないだ会社の番号、名前、レートをすべて消す
+    if (op === 'erase') { const v = await S.get('i:' + k); for (const o of v?.orders || []) { const q = await S.get('o:' + o); if (q) await S.put('o:' + o, { ...q, k: '' }); } await S.delete([...Object.values(u.l), ...u.s.map(x => 's:' + x), 'u:' + k, 'r:' + k, 'i:' + k]); return { on: false, erased: true }; } // つないだ会社の番号、名前、レートをすべて消す
+  }
+  async bag(k) { return { own: {}, eq: {}, xp: {}, prem: {}, day: '', got: 0, orders: [], ...(await this.ctx.storage.get('i:' + k)) }; }
+  worn(v, test) { const o = {}; for (const s in F.SLOTS) { const id = v.eq[s]; o[s] = id && F.owns(v, id, test) ? id : s + '00'; } return o; } // 今使える装備
+  async goods(op, d) { // 持ち物。購入の記録は、支払いの知らせ(署名を確かめたもの)でだけ書き換わる
+    const S = this.ctx.storage;
+    if (op === 'xp') { const day = new Date(Date.now() + 324e5).toISOString().slice(0, 10), out = [], n = F.PASS.season; for (const x of d.l) { const v = await this.bag(x.u); if (v.day !== day) { v.day = day; v.got = 0; } const add = Math.max(0, Math.min(x.x, F.PASS.cap - v.got)), from = v.xp[n] || 0; v.got += add; v.xp[n] = from + add; await S.put('i:' + x.u, v); out.push({ add, from, to: from + add, full: v.got >= F.PASS.cap }); } return out; }
+    if (op === 'paid') { const o = await S.get('o:' + d.order); if (!o || o.done || d.cur !== 'jpy' || d.sum !== o.price) return { ok: false }; o.done = Date.now(); o.pi = d.pi; const w = { ['o:' + d.order]: o, ['y:' + d.pi]: d.order }; if (o.k) { const v = await this.bag(o.k), mark = o.test ? 't' : 'p'; if (o.id === F.PASS.id) v.prem[F.PASS.season] = mark; else v.own[o.id] = mark; w['i:' + o.k] = v; } await S.put(w); return { ok: true }; }
+    if (op === 'refund') { const n = d.pi && await S.get('y:' + d.pi), o = n && await S.get('o:' + n); if (!o || o.back) return { ok: false }; o.back = Date.now(); const w = { ['o:' + n]: o }; if (o.k) { const v = await this.bag(o.k); if (o.id === F.PASS.id) delete v.prem[F.PASS.season]; else delete v.own[o.id]; w['i:' + o.k] = v; } await S.put(w); return { ok: true }; }
+    const k = await this.who(d.key), v = await this.bag(k); if (op === 'look') return { u: k, lo: this.worn(v, d.test) }; const u = await S.get('u:' + k), on = !!(u && await S.get('s:' + await hash(d.key)));
+    if (op === 'equip') { const x = F.by[d.id]; if (!x || !F.owns(v, d.id, d.test)) return { error: 'own' }; v.eq[x.slot] = d.id; await S.put('i:' + k, v); }
+    if (op === 'order') { const pass = d.id === F.PASS.id, has = pass ? v.prem[F.PASS.season] : v.own[d.id]; if (!on) return { error: 'login' }; if (has && (has !== 't' || d.test)) return { error: 'have' }; const n = hex(12), old = []; for (const q of v.orders) { const o = await S.get('o:' + q); if (o && !o.done && Date.now() - o.at > 2 * 864e5) await S.delete('o:' + q); else if (o) old.push(q); } if (old.length > 300) return { error: 'many' }; v.orders = [...old, n]; await S.put({ ['o:' + n]: { k, id: d.id, price: d.price, test: !!d.test, at: Date.now() }, ['i:' + k]: v }); return { order: n }; }
+    return { own: v.own, eq: this.worn(v, d.test), xp: v.xp, prem: v.prem, got: v.day === new Date(Date.now() + 324e5).toISOString().slice(0, 10) ? v.got : 0, login: on };
   }
   counts() { const w = [0, 0, 0, 0], p = [0, 0, 0, 0]; for (const [, a] of this.all()) if (a.m >= 0) w[a.m]++; for (const c in this.rooms) p[this.rooms[c].m] += this.rooms[c].n; return { w, p }; }
   tell(only) { const c = this.counts(), s = JSON.stringify(c); if (only) return this.put(only, [['_n', c]]); if (s === this.sent) return; this.sent = s; for (const [ws] of this.all()) this.put(ws, [['_n', c]]); }
@@ -68,6 +83,7 @@ export class Lobby {
     if (u.pathname === '/result') { const d = await req.json(), m = d.mode; const c = []; for (const x of d.res) c.push(await this.card(x.k)); const to = elo(d.res.map((x, i) => ({ r: c[i].r[m], g: c[i].g[m], s: x.s }))), out = d.res.map((x, i) => [c[i].r[m], to[i]]); for (let i = 0; i < c.length; i++) { c[i].r[m] = to[i]; c[i].g[m]++; await this.ctx.storage.put('r:' + d.res[i].k, c[i]); } return json(out); }
     if (u.pathname === '/login') return json(await this.ctx.blockConcurrencyWhile(async () => this.login(await req.json()))); // ログイン(auth.js から。外からは届かない)
     if (u.pathname === '/who' || u.pathname === '/logout' || u.pathname === '/erase') return json(await this.account(u.pathname.slice(1), await req.json()));
+    if (/^\/(xp|paid|refund|look|equip|order|inv)$/.test(u.pathname)) { const d = await req.json(); return json(await this.ctx.blockConcurrencyWhile(() => this.goods(u.pathname.slice(1), d))); }
     const [client, ws] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(ws);
     if (u.searchParams.get('v') !== this.env.VER) { this.put(ws, [['_old']]); ws.close(1000, 'old'); }
     else if (this.all().length > 500) ws.close(1000, 'full');

@@ -419,24 +419,28 @@ function explode(p, color, size) {
 // ───────── 武器モデル ─────────
 const vm = new THREE.Group(); camera.add(vm); // 視野角を変えても武器の見た目の大きさが変わらないよう、描画時に縮尺を合わせる
 const VM_FOV = 64;
+const SK = window.FPSkins({ THREE, $, NET: window.FPSNet, models, S, unpack: async b => new GLTFLoader().parseAsync(await unpackModel(b), ''), esc: s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`) }); // スキン(skins.js)
 const guns = ['rifle', 'shotgun', 'launcher', 'blade'].map((n, i) => {
   const g = new THREE.Group(), m = models[n]; g.add(m);
+  prepGun(m, i, WEAPONS[i].color); g.scale.setScalar(.8); g.visible = false; vm.add(g); return g;
+});
+function prepGun(m, i, color) {
   m.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.receiveShadow = false;
-    if (o.material.name === 'glow') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[i].color).lerp(new THREE.Color(0xffffff), i === 3 ? .55 : 0).multiplyScalar(i === 3 ? 2 : 1.7) });
+    if (o.material.name === 'glow') { o.userData.glow = true; o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), i === 3 ? .55 : 0).multiplyScalar(i === 3 ? 2 : 1.7) }); }
     else if (o.material.name === 'dot') o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, .35, .2) });
     else o.material.envMapIntensity = 1.3; });
-  g.scale.setScalar(.8); g.visible = false; vm.add(g); return g;
-});
+}
 // ブレードの刃先のにじみ、斬った軌跡、斬り口の光
 const EDGE = [[.13, -.029], [.22, -.033], [.34, -.037], [.46, -.0375], [.56, -.035], [.625, -.031], [.665, -.026], [.705, -.0195]]; // 刃先の(高さ, z)。blender/weapons.py の EDGE と同じ
-const strip = (rows, side = 0) => { // 2点の組を並べた帯。1つ目が明るく、2つ目へ消えていく
-  const p = [], c = [], ix = [], q = new THREE.Color(WEAPONS[3].color); rows.forEach(([a, b, k = 1], i) => { p.push(...a, ...b); c.push(q.r * k, q.g * k, q.b * k, 0, 0, 0); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); });
+const strip = (rows, color = WEAPONS[3].color) => { // 2点の組を並べた帯。1つ目が明るく、2つ目へ消えていく
+  const p = [], c = [], ix = [], q = new THREE.Color(color); rows.forEach(([a, b, k = 1], i) => { p.push(...a, ...b); c.push(q.r * k, q.g * k, q.b * k, 0, 0, 0); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix); return g;
 };
 const addMat = o => new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, ...o });
-const bladeArm = models.blade.getObjectByName('arm'), bladeGlow = [[-1, .02, .5], [1, .02, .4]].map(([d, w, k]) => { // 刃先から外と内へ広がる、ふちのない光
-  const end = EDGE.length - 1, m = new THREE.Mesh(strip(EDGE.map(([y, z], i) => [[.0004, y, z], [.0004, y + (i === end ? w * .9 : 0), z + d * w * (i === 0 || i === end ? .25 : 1)], k * (i === 0 ? .2 : i === end ? .5 : 1)])), addMat({ vertexColors: true })); m.frustumCulled = false; models.blade.add(m); return m;
+const glowOf = (E, color, to) => [[-1, .02, .5], [1, .02, .4]].map(([d, w, k]) => { // 刃先から外と内へ広がる、ふちのない光
+  const end = E.length - 1, m = new THREE.Mesh(strip(E.map(([y, z], i) => [[.0004, y, z], [.0004, y + (i === end ? w * .9 : 0), z + d * w * (i === 0 || i === end ? .25 : 1)], k * (i === 0 ? .2 : i === end ? .5 : 1)]), color), addMat({ vertexColors: true })); m.frustumCulled = false; to.add(m); return m;
 });
+let bladeArm = models.blade.getObjectByName('arm'), bladeGlow = glowOf(EDGE, WEAPONS[3].color, models.blade), bladeTip = [.735, -.022], bladeNow = 'b00'; const bladeSets = {};
 const ARC = 26, arcMat = (depth) => new THREE.ShaderMaterial({ // u: 0 が今の刃、1 が古いほう。v: 0 が根もと、1 が切っ先
   transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: depth, side: THREE.DoubleSide, uniforms: { col: { value: new THREE.Color(WEAPONS[3].color) }, a: { value: 1 }, seed: { value: 0 } },
   vertexShader: 'varying vec2 k; void main() { k = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -450,7 +454,7 @@ const cuts = [], cutTex = (() => { // 両端が細くとがった光の線
   const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d'), d = x.createImageData(256, 32); for (let i = 0; i < 256; i++) for (let j = 0; j < 32; j++) { const u = Math.abs(i - 127.5) / 127.5, v = Math.abs(j - 15.5) / 15.5, w = (1 - u) ** .8, q = Math.max(0, 1 - v / Math.max(.03, w)), a = Math.min(1, q ** 3 + (v < w * .16 ? 1 : 0)) * (1 - u ** 4); d.data.set([255, 255, 255, a * 255], (j * 256 + i) * 4); } x.putImageData(d, 0, 0); return new THREE.CanvasTexture(c);
 })();
 function addCut(p, roll) { // 斬り口。白い線がのびて消え、色の線が少し遅れて残る
-  for (const [c, w, l, t] of [[new THREE.Color(1.6, 1.35, 1.55), .13, 3.1, .13], [new THREE.Color(WEAPONS[3].color).multiplyScalar(1.1), .42, 2.6, .26]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), addMat({ map: cutTex, color: c, depthTest: false })); m.position.copy(p); m.quaternion.copy(camera.quaternion); m.rotateZ(roll); scene.add(m); cuts.push({ m, w, l, t, T: t }); }
+  for (const [c, w, l, t] of [[new THREE.Color(1.6, 1.35, 1.55), .13, 3.1, .13], [new THREE.Color(SK.glow(NET.id, 3, WEAPONS[3].color)).multiplyScalar(1.1), .42, 2.6, .26]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), addMat({ map: cutTex, color: c, depthTest: false })); m.position.copy(p); m.quaternion.copy(camera.quaternion); m.rotateZ(roll); scene.add(m); cuts.push({ m, w, l, t, T: t }); }
 }
 function updateCuts(dt) { for (let i = cuts.length - 1; i >= 0; i--) { const q = cuts[i]; if ((q.t -= dt) <= 0) { scene.remove(q.m); q.m.geometry.dispose(); q.m.material.dispose(); cuts.splice(i, 1); continue; } const k = 1 - q.t / q.T; q.m.scale.set(q.l * (1 - (1 - k) ** 4), q.w * (1 - k) ** 1.5, 1); q.m.material.opacity = 1 - k * k; } }
 const muzzleTex = (() => { // ふちがぼけた小さな光
@@ -459,6 +463,16 @@ const muzzleTex = (() => { // ふちがぼけた小さな光
 })();
 const muzzle = new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), new THREE.MeshBasicMaterial({ map: muzzleTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
 muzzle.position.set(.2, -.15, -.95); muzzle.visible = false; vm.add(muzzle);
+
+// 装備しているスキンを、手に持つ武器に付ける
+const gunNow = ['r00', 'g00', 'l00'];
+function wear() {
+  const eq = SK.me.eq; ['r', 'g', 'l'].forEach((s, i) => { const id = eq[s]; if (id === gunNow[i]) return; gunNow[i] = id; const m = guns[i].children[0]; SK.paint(m, id); m.traverse(o => { if (o.isMesh && o.userData.glow) o.material.color.set(SK.glow(NET.id, i, WEAPONS[i].color)).multiplyScalar(1.7); }); });
+  const id = eq.b, m = id === 'b00' ? models.blade : SK.model(id); if (!m) { setTimeout(wear, 500); return; } if (id === bladeNow) return; bladeNow = id; const c = SK.glow(NET.id, 3, WEAPONS[3].color), E = id === 'b00' ? EDGE : window.FPSBlades[id].e;
+  const q = bladeSets[id] ||= (() => { if (id === 'b00') return { m, arm: bladeArm, glow: bladeGlow }; const k = m.clone(); prepGun(k, 3, c); return { m: k, arm: k.getObjectByName('arm'), glow: glowOf(E, c, k) }; })();
+  guns[3].clear(); guns[3].add(q.m); bladeArm = q.arm; bladeGlow = q.glow; bladeTip = id === 'b00' ? [.735, -.022] : E.reduce((a, b) => Math.hypot(...a) > Math.hypot(...b) ? a : b); trail.material.uniforms.col.value.set(c);
+}
+SK.onown = wear;
 
 // ───────── 状態 ─────────
 const pl = { pos: V(), vel: V(), yaw: 0, pitch: 0, hw: .4, h: 1.75, eye: 1.6, low: false };
@@ -471,6 +485,7 @@ const teamOf = id => MP.players.get(id)?.t ?? -1, mates = (a, b) => MP.size > 0 
 const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 2.5, streak: 5, scale: [.82, .66, .36] }; // scale: 武器ごとの対人ダメージ倍率
 const pv = i => MP.on ? PVP.scale[i] : 1, arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function reset() {
+  SK.clear();
   for (const a of [enemies, bolts, rockets, items, grens, wells, corpses, strikes]) { a.forEach(e => scene.remove(e.m)); a.length = 0; }
   pl.pos.set(0, 0, 22); pl.vel.set(0, 0, 0); pl.yaw = 0; pl.pitch = 0;
   G = { hp: CFG.hp, hurtAt: -99, boosts: 1, dashAt: -9, slideT: 0, slideAt: -9, sprint: false, spr: 0, meleeT: 0, meleeAt: -9, grav: CFG.gravLow, zero: false, gT: CFG.lowTime, warned: false, nades: 2, streak: 0, strike: 0, eyeH: 1.6, ground: true, score: 0, kills: 0, combo: 0, comboT: 0,
@@ -481,8 +496,8 @@ function reset() {
 // ───────── 敵 ─────────
 for (const n of ['soldier', 'drone', 'chaser', 'heavy', 'boss']) models[n].traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material.name !== 'glow') o.material.envMapIntensity = 1.5; } });
 models.soldier.traverse(o => { if (o.isMesh && o.material.name !== 'glow') { o.material.color.setScalar(.6); o.material.envMapIntensity = 1; } }); // 白い服が明るい所で飛ばないように
-function enemyMesh(type) {
-  const g = new THREE.Group(), m = models[type].clone(), eye = new THREE.MeshBasicMaterial({ color: new THREE.Color(ENEMY[type].color).multiplyScalar(2.4) });
+function enemyMesh(type, src) { // src: 兵士のスキン
+  const g = new THREE.Group(), m = (src || models[type]).clone(), eye = new THREE.MeshBasicMaterial({ color: new THREE.Color(ENEMY[type].color).multiplyScalar(2.4) });
   m.traverse(o => { if (o.isMesh && o.material.name === 'glow') { o.material = eye; o.castShadow = false; } }); g.add(m); g.userData.eye = eye;
   if (type === 'soldier') g.userData.legs = ['thighL', 'thighR', 'shinL', 'shinR'].map(n => m.getObjectByName(n));
   if (type === 'soldier') { const [a, b, c, d] = g.userData.legs; a.attach(c); b.attach(d); } // すねを太ももにつなぐ
@@ -620,16 +635,18 @@ function damageEnemy(e, d, head, w = 0) { // w: 0〜2 は武器の番号、3 近
   }
   if (e.hp <= 0) return; dmgNum(e, d, head); e.hp -= d; e.flash = 1; G.hitT = .12; $('hit').style.color = e.hp <= 0 ? '#ff6a4d' : head ? '#ffd23f' : '#fff';
   if (e.type === 'soldier' && e.fire < .25 && !e.left) e.fire = .25; // のけぞり
-  if (e.hp <= 0) kill(e, true, head ? 'ヘッドショット' : '', head ? 50 : 0); else head ? SFX.head() : SFX.hit();
+  if (e.hp <= 0) { e.fx = SK.fxOf(NET.id, w); kill(e, true, head ? 'ヘッドショット' : '', head ? 50 : 0); } else head ? SFX.head() : SFX.hit();
 }
+function fxKill(name, c) { const p = c.m.position.clone(), t = SK.fx(scene, name, p, c.m); flash(p, FX_LIGHT[name] || 0xffffff, 40); c.v.multiplyScalar(.12); c.spin.multiplyScalar(.15); c.t = Math.max(t, 2.6); } // 課金スキンの演出
+const FX_LIGHT = { hole: 0x9a5cff, ice: 0x8fdcff, fire: 0xff7a18, volt: 0xd8f0ff, saku: 0xff9ac0, conf: 0xffe080, pix: 0x40ffb0, gold: 0xffc040, nova: 0xffe0a0, bub: 0x9fe8ff, crys: 0xb060ff, soul: 0x60ffb0 };
 function kill(e, scored, label = '', bonus = 0) {
   if (!enemies.includes(e)) return;
   const p = e.m.position.clone(); enemies.splice(enemies.indexOf(e), 1); e.hp = 0;
   if (e.type === 'soldier') { // 倒れた歩兵は重力に従って漂う
     const v = p.clone().sub(pl.pos).setY(0).normalize().multiplyScalar(4).add(e.vel); v.y += 2.5;
     corpses.push({ m: e.m, v, spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(p, e.T.color, 16, 6, .13, .7); flash(p, e.T.color, 30); SFX.down(p);
-    e.m.userData.eye.color.set(0x181818);
-  } else { scene.remove(e.m); explode(p, e.T.color, { drone: 1, chaser: 1, heavy: 1.8, boss: 4 }[e.type]); }
+    e.m.userData.eye.color.set(0x181818); if (e.fx) fxKill(e.fx, corpses[corpses.length - 1]);
+  } else { if (e.fx) SK.fx(scene, e.fx, p); scene.remove(e.m); explode(p, e.T.color, { drone: 1, chaser: 1, heavy: 1.8, boss: 4 }[e.type]); }
   if (!scored) return;
   SFX.kill(); if (label === 'ヘッドショット') SFX.head();
   G.kills++; G.combo = Math.min(G.combo + 1, 10); G.comboT = 4; const pts = (e.T.score + bonus) * G.combo; G.score += pts; feed(`+${pts}`, label);
@@ -735,7 +752,7 @@ function fire() {
   camera.updateMatrixWorld(); const o = camera.getWorldPosition(V()), mz = muzzle.getWorldPosition(V()), base = camera.getWorldDirection(V());
   flash(mz, w.color, 2.5); G.safeT = 0; const ends = [];
   if (!w.pellets) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(w.color).multiplyScalar(2.4) }));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(wcol(NET.id, i)).multiplyScalar(2.4) }));
     m.position.copy(o).addScaledVector(base, .6); scene.add(m); rockets.push({ m, v: base.multiplyScalar(42), t: 4, dmg: w.dmg * pv(2) }); if (MP.on) NET.send('rocket', { p: arr(m.position), v: arr(rockets[rockets.length - 1].v) }); return;
   }
   const total = new Map(), heads = new Set();
@@ -745,9 +762,9 @@ function fire() {
     let t = rayBoxes(o, d, 200), hit = null, head = false;
     for (const e of enemies) { if (e.net && mate(e.net)) continue; const q = enemyHit(o, d, e); if (q.t < t) { t = q.t; hit = e; head = q.head; } }
     if (head) heads.add(hit);
-    const end = o.clone().addScaledVector(d, t); beam(mz.clone().lerp(end, Math.min(.5, 1.6 / t)), end, w.color, .55); ends.push(arr(end));
+    const end = o.clone().addScaledVector(d, t); beam(mz.clone().lerp(end, Math.min(.5, 1.6 / t)), end, wcol(NET.id, i), .55); ends.push(arr(end));
     if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1 - (t - 6) / 17.5, .08, 1) /* 散弾は6mまで最大、22mでほぼ無力 */ : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
-    else if (t < 199) burst(end, w.color, 4, 4, .08, .3);
+    else if (t < 199) burst(end, wcol(NET.id, i), 4, 4, .08, .3);
   }
   if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e), i); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
   if (MP.on) NET.send('shot', { w: i, e: ends });
@@ -946,7 +963,7 @@ function drawBlade(g) { // 構えと振り。交互に振る
   if (bladeArm) { bP.set(.62, -.85, .12).sub(g.position).normalize(); bladeArm.quaternion.setFromUnitVectors(ARM0, bP).premultiply(bQ2.copy(g.quaternion).invert()); } // 前腕はいつも右下から出す
   const fl = 1 + Math.sin(time * 31) * .05 + Math.sin(time * 47) * .04 + (t < .25 ? .9 : 0); for (const m of bladeGlow) m.material.color.setScalar(fl);
   if (t < .3) { // 軌跡は、刃が実際に通った場所をつないで描く
-    trail.visible = true; const p = trail.geometry.attributes.position, end = Math.min(t, T); for (let i = 0; i <= ARC; i++) { swingAt(e(Math.max(0, end - i / ARC * .13)), s, bP, bQ); bP2.set(0, .2, -.03).multiplyScalar(.8).applyQuaternion(bQ).add(bP); p.setXYZ(i * 2, bP2.x, bP2.y, bP2.z); bP2.set(0, .735, -.022).multiplyScalar(.8).applyQuaternion(bQ).add(bP); p.setXYZ(i * 2 + 1, bP2.x, bP2.y, bP2.z); }
+    trail.visible = true; const p = trail.geometry.attributes.position, end = Math.min(t, T); for (let i = 0; i <= ARC; i++) { swingAt(e(Math.max(0, end - i / ARC * .13)), s, bP, bQ); bP2.set(0, .2, -.03).multiplyScalar(.8).applyQuaternion(bQ).add(bP); p.setXYZ(i * 2, bP2.x, bP2.y, bP2.z); bP2.set(0, ...bladeTip).multiplyScalar(.8).applyQuaternion(bQ).add(bP); p.setXYZ(i * 2 + 1, bP2.x, bP2.y, bP2.z); }
     p.needsUpdate = true; trail.material.uniforms.a.value = clamp(t / .02, 0, 1) * (1 - clamp((t - T * .8) / (.3 - T * .8), 0, 1)) ** 1.4; trail.material.uniforms.seed.value = (G.slashAt || 0) % 50;
   }
 }
@@ -1190,17 +1207,25 @@ const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const cleanName = t => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 12) || 'プレイヤー';
 const vec = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite) ? V(...a) : null;
 const nameOf = id => MP.players.get(id)?.name ?? '?';
-let myName = ''; try { myName = localStorage.getItem('spacefps.name') || ''; } catch {}
+let myName = ''; const wcol = (id, i) => SK.glow(id, i, WEAPONS[i].color); try { myName = localStorage.getItem('spacefps.name') || ''; } catch {}
 const blinkOn = () => time * 5 % 1 < .55; // 復活直後の無敵の点滅(1秒に5回)
 const foeSteel = new THREE.MeshStandardMaterial({ color: 0x4a4f58, metalness: .8, roughness: .35 }), foeBlade = (() => { const h = new THREE.Shape([...EDGE.map(([y, z]) => [z, y]), [-.0165, .705], [.0205, .625], [.026, .13]].map(p => new THREE.Vector2(...p))); return new THREE.ExtrudeGeometry(h, { depth: .009, bevelEnabled: false }).translate(0, 0, -.0045).rotateY(-Math.PI / 2).scale(1.5, 1.5, 1.5); })();
 const foeEdge = strip([...EDGE.map(([y, z]) => [[0, y, z], [0, y, z - .05]])]);
 const tintSuit = (m, color, glow) => m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.color.set(0xffffff).lerp(new THREE.Color(color), .85).multiplyScalar(.7); o.material.emissive.set(color); o.material.emissiveIntensity = glow; } }); // 白い服を人ごと・チームごとの色に染める。日陰でも見えるよう、わずかに光らせる
+function foeSword(sw, id) { // ほかの人が手に持つブレード
+  sw.clear(); const x = SK.sil(id), E = x ? x.x.e : EDGE, c = window.FPSItems.by[id]?.c ?? WEAPONS[3].color; if (x) for (const g of x.geo) sw.add(new THREE.Mesh(g, foeSteel)); else sw.add(new THREE.Mesh(foeBlade, foeSteel));
+  const s = x ? strip(E.map(([y, z]) => [[0, y, z], [0, y, z - .05]]), c) : foeEdge; for (const r of [0, Math.PI / 2]) { const q = new THREE.Mesh(s, addMat({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })); q.rotation.y = r; q.scale.set(1.5, 1.5, r ? .7 : 1.5); sw.add(q); }
+}
+function body4(id, color, glow) { const s = SK.eq(id).s, src = SK.model(s), m = enemyMesh('soldier', src); m.userData.skin = src ? s : 's00'; m.userData.want = s; if (src && s !== 's00') { SK.dress(m, color, glow); m.userData.eye.color.set(color).multiplyScalar(2.4); } else tintSuit(m, color, glow); return m; } // スキンを着た体
+function redress(e) { // スキンが届いた、変わった。体だけ取り替える
+  const m = body4(e.net, e.T.color, mate(e.net) ? .17 : .075); m.position.copy(e.m.position); m.quaternion.copy(e.m.quaternion); m.visible = e.m.visible; m.add(e.arc, e.sw); foeSword(e.sw, SK.eq(e.net).b); e.arc.material.uniforms.col.value.set(wcol(e.net, 3)); scene.remove(e.m); e.m = m; scene.add(m);
+}
+setInterval(() => { if (MP.on) for (const e of enemies) if (e.net && e.m.userData.skin !== e.m.userData.want && SK.model(e.m.userData.want)) redress(e); }, 400);
 function mpAvatar(id) { // 相手の姿
   let e = enemies.find(q => q.net === id); if (e) return e;
-  const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
-  tintSuit(m, T.color, mate(id) ? .17 : .075);
-  const sw = new THREE.Group(), body = new THREE.Mesh(foeBlade, foeSteel); sw.add(body); for (const x of [0, Math.PI / 2]) { const q = new THREE.Mesh(foeEdge, addMat({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })); q.rotation.y = x; q.scale.set(1.5, 1.5, x ? .7 : 1.5); sw.add(q); }
-  const arc = new THREE.Mesh(foeArc, arcMat(true)); arc.position.set(0, .3, .1); arc.visible = false; m.add(arc); sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
+  const T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }, m = body4(id, T.color, mate(id) ? .17 : .075); m.visible = false; scene.add(m);
+  const sw = new THREE.Group(); foeSword(sw, SK.eq(id).b);
+  const arc = new THREE.Mesh(foeArc, arcMat(true)); arc.material.uniforms.col.value.set(wcol(id, 3)); arc.position.set(0, .3, .1); arc.visible = false; m.add(arc); sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
   e = { type: 'soldier', T, m, sw, arc, shield: { visible: false }, /* 無敵の間 true */ slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
 }
 function mpRemove(id) { const i = enemies.findIndex(e => e.net === id); if (i >= 0) { scene.remove(enemies[i].m); enemies.splice(i, 1); } }
@@ -1314,11 +1339,11 @@ function botSpawn(b) {
   for (const q of SPAWNS) { const d = (foes.length ? Math.min(...foes.map(p => Math.hypot(p.x - q[0], p.z - q[2]))) : 0) + rand(10); if (d > bd) { bd = d; best = q; } }
   best = (b.first && firstSpawn(b.id)) || best; b.first = false; b.p.set(...best); b.v.set(0, 0, 0); Object.assign(b, { yaw: Math.atan2(best[0], best[2]), pitch: 0, hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, tgt: 0, look: 0, seen: 0, goal: null, mag: 30, next: 0, burst: 0, sendT: 0, side: 1, ground: true });
 }
-function botHurt(b, d, by, head) {
+function botHurt(b, d, by, head, w = -1) {
   if (b.hp <= 0 || MP.over || time < b.safeT || mates(b.id, by)) return; b.hp -= d; b.hurtAt = time; if (by && by !== b.id && !b.seen) { b.tgt = by; b.look = 0; }
-  if (b.hp <= 0) { b.hp = 0; b.deadT = PVP.respawn; NET.as(b.id, 'die', { by, h: !!head, p: arr(b.p), v: arr(b.v) }); }
+  if (b.hp <= 0) { b.hp = 0; b.deadT = PVP.respawn; NET.as(b.id, 'die', { by, h: !!head, w, p: arr(b.p), v: arr(b.v) }); }
 }
-NET.onbot = m => { const b = MP.bots.find(q => q.id === m.t); if (b && m.k === 'hit' && NET.open) { if (b.hp > 0) { b.hp = m.d.hp; b.hurtAt = time; if (m.f && !b.seen) { b.tgt = m.f; b.look = 0; } } return; } if (b && m.k === 'hit' && Number.isFinite(m.d?.d) && m.d.d > 0) botHurt(b, m.d.d, m.f, m.d.h); };
+NET.onbot = m => { const b = MP.bots.find(q => q.id === m.t); if (b && m.k === 'hit' && NET.open) { if (b.hp > 0) { b.hp = m.d.hp; b.hurtAt = time; if (m.f && !b.seen) { b.tgt = m.f; b.look = 0; } } return; } if (b && m.k === 'hit' && Number.isFinite(m.d?.d) && m.d.d > 0) botHurt(b, m.d.d, m.f, m.d.h, m.d.w); };
 function botUpdate(b, dt) {
   const L = b.L; if ((b.sendT = (b.sendT || 0) - dt) <= 0) { b.sendT = 1 / 20; NET.as(b.id, 'p', [...arr(b.p), +(b.yaw || 0).toFixed(3), +(b.pitch || 0).toFixed(3), (b.ground ? 1 : 0) | (b.hp > 0 ? 4 : 0) | (time < b.safeT ? 16 : 0)], 0, true); }
   if (b.hp <= 0) { if ((b.deadT -= dt) <= 0) botSpawn(b); return; }
@@ -1358,6 +1383,7 @@ function botUpdate(b, dt) {
   if (hit) { const d = Math.round(WEAPONS[0].dmg * PVP.scale[0] * (head ? 2 : 1)), q = MP.bots.find(o => o.id === t.id); if (q && !NET.open) botHurt(q, d, b.id, head); else NET.as(b.id, 'hit', { d, h: head, w: 0 }, t.id); }
 }
 Object.assign(NET.handlers, {
+  look(d, f) { const I = window.FPSItems, o = {}; for (const s in I.SLOTS) o[s] = I.by[d?.[s]]?.slot === s ? d[s] : s + '00'; SK.looks.set(f, o); SK.model(o.s); const e = enemies.find(q => q.net === f); if (e) redress(e); },
   hello(d, f) {
     if (!NET.host) return; const live = MP.on && !MP.over, was = live && MP.players.get(f), p = was || { name: cleanName(d?.name), k: 0, d: 0, t: -1 }; MP.players.set(f, p);
     if (live && MP.size && !(p.t >= 0)) { const b = MP.bots.pop(); if (b) { p.t = teamOf(b.id); MP.players.delete(b.id); mpRemove(b.id); } } if (!live) setTeams(); // 試合中なら CPU と交代、満員なら次の試合から
@@ -1371,13 +1397,13 @@ Object.assign(NET.handlers, {
   start(d, f) { if (f === NET.boss && Number.isFinite(d?.el)) mpStart(d.el, d); },
   end(d, f) { if (f === NET.boss && MP.on) mpEnd(); },
   p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; else if (l && t - l.t > 110) e.buf.push({ ...l, t: t - 50 }); /* 止まっていた人が動き出したとき、間のびさせない */ e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
-  shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
+  shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, wcol(f, d.w)); burst(b, wcol(f, d.w), 2, 4, .08, .3); } } flash(a, wcol(f, d.w), 14); SFX.foeShot(d.w, a, mate(f)); },
   act(d, f) { const e = enemies.find(q => q.net === f); if (!MP.on || !e?.alive) return; if (d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); if (d === 2) { e.slashAt = time; SFX.foeSlash(e.m.position, mate(f)); } },
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
   caught(d) { if (!MP.players.has(d)) return; const li = document.createElement('div'); li.textContent = `${nameOf(d)} を不正の疑いで外しました`; $('kills').prepend(li); setTimeout(() => li.remove(), 9000); },
   fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
-  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); tintSuit(c, e.T.color, .05); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
-  rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[2].color).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
+  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = body4(f, e.T.color, .05); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); { const x = d?.by !== f && SK.fxOf(d?.by | 0, d?.w ?? -1); if (x) fxKill(x, corpses[corpses.length - 1]); } e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
+  rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(wcol(f, 2)).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
   boom(d, f) { const p = vec(d?.p); if (!p || !MP.on) return; const i = rockets.findIndex(r => r.ghost === f); if (i >= 0) { scene.remove(rockets[i].m); rockets.splice(i, 1); } explode(p, 0x8dff7a, 1.9); },
   nade(d) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })); m.position.copy(p); scene.add(m); grens.push({ m, v, t: 1.1, ghost: true }); },
   well(d) { const p = vec(d?.p); if (p && MP.on) addWell(p, true); }, strike(d) { const p = vec(d?.p); if (p && MP.on) { addStrike(p, true); banner('軌道砲が来る'); } },
@@ -1401,7 +1427,7 @@ NET.onclose = msg => { const m = MP.match && { ...MP.match }, again = m && !MP.o
 async function mpConnect(fn, label) {
   myName = cleanName($('n-name').value); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {}
   $('n-msg').textContent = label; $('n-make').disabled = $('n-join').disabled = true;
-  try { await fn(); MP.match = NET.info && { ...NET.info, at: performance.now() }; MP.solo = false; MP.bots = []; MP.players.clear(); MP.players.set(NET.id, { name: myName, k: 0, d: 0 }); if (!NET.host) NET.send('hello', { name: myName }, 1); else { MP.size = MP.match ? MP.match.size : +$('d-mode').value; setTeams(); } if (document.hidden) NET.send('away', 1); $('n-msg').textContent = ''; } catch (e) { console.warn(e); if (document.pointerLockElement) document.exitPointerLock(); $('n-msg').textContent = e.message; $('p-net').hidden || NET.lobby.open(); }
+  try { await fn(); SK.looks.clear(); NET.look(); MP.match = NET.info && { ...NET.info, at: performance.now() }; MP.solo = false; MP.bots = []; MP.players.clear(); MP.players.set(NET.id, { name: myName, k: 0, d: 0 }); if (!NET.host) NET.send('hello', { name: myName }, 1); else { MP.size = MP.match ? MP.match.size : +$('d-mode').value; setTeams(); } if (document.hidden) NET.send('away', 1); $('n-msg').textContent = ''; } catch (e) { console.warn(e); if (document.pointerLockElement) document.exitPointerLock(); $('n-msg').textContent = e.message; $('p-net').hidden || NET.lobby.open(); }
   $('n-make').disabled = $('n-join').disabled = false; mpRoom();
 }
 $('n-open').onclick = () => { NET.lobby.open(); NET.auth.load(); $('d-bots').value = DM.bots; $('p-main').hidden = true; $('p-net').hidden = false; $('n-name').value = myName; mpRoom(); $('n-name').focus(); };
@@ -1466,9 +1492,11 @@ function drawLogin() {
   $('a-info').textContent = A.me.on ? `ログイン中(${by.map(p => LOGIN[p]).join('、')})` : 'ログイン(レートと名前を引き継げます)';
   const add = (t, f, sub) => { const b = document.createElement('button'); b.textContent = t; if (sub) b.className = 'sub'; b.onclick = f; box.append(b); };
   for (const p of A.list) if (LOGIN[p] && !by.includes(p)) add(A.me.on ? `${LOGIN[p]}も追加` : LOGIN[p], () => A.login(p), A.me.on);
-  if (A.me.on) { add('ログアウト', () => A.end('logout'), true); const sure = performance.now() - eraseAt < 6000; add(sure ? '本当に削除する' : '削除', () => { if (performance.now() - eraseAt < 6000) { eraseAt = -9e9; A.end('erase'); } else { eraseAt = performance.now(); $('n-msg').textContent = 'アカウントを削除すると、レートも消えて元に戻せません。続けるなら「本当に削除する」を押してください。'; drawLogin(); setTimeout(drawLogin, 6100); } }, true); }
+  if (A.me.on) { add('ログアウト', () => A.end('logout'), true); const sure = performance.now() - eraseAt < 6000; add(sure ? '本当に削除する' : '削除', () => { if (performance.now() - eraseAt < 6000) { eraseAt = -9e9; A.end('erase'); } else { eraseAt = performance.now(); $('n-msg').textContent = 'アカウントを削除すると、レートと、購入したスキンも消えて元に戻せません。続けるなら「本当に削除する」を押してください。'; drawLogin(); setTimeout(drawLogin, 6100); } }, true); }
 }
-NET.auth.onchange = (msg, fresh) => { if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); };
+NET.onxp = d => { if (!d || !MP.on) return; const I = window.FPSItems, a = I.tier(d.from), b = I.tier(d.to); setTimeout(() => { feed(`+${d.add | 0} XP`, d.full ? '今日の上限に達しました' : b > a ? `バトルパス ${b}段` : 'バトルパス'); $('n-msg').textContent = `バトルパス +${d.add | 0} XP${b > a ? `  ${b}段になりました` : ''}${d.full ? '(今日の上限に達しました)' : ''}`; }, 900); SK.load(); };
+SK.load().then(() => SK.want());
+NET.auth.onchange = (msg, fresh) => { if (fresh || !NET.auth.me.on) SK.load(); if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); };
 $('n-name').addEventListener('change', () => { if (NET.auth.me.on) NET.auth.load(cleanName($('n-name').value)); });
 function drawFind() {
   const m = FIND.mode, s = Math.floor((performance.now() - FIND.at) / 1000), n = FIND.n ? Math.max(1, FIND.n.w[m]) : 0; $('q-title').textContent = `${MNAME[m]} の相手を探しています  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1484,16 +1512,16 @@ function frame(now) {
   fpsN++; if (now - fpsT > 500) { if (S.fps) $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'; fpsT = now; fpsN = 0; }
   const raw = now - last, dt = clamp(raw / 1000, 0, .05); last = now;
   if (MP.solo && MP.menu && !MP.over) MP.t0 += raw; else if (state === 'play') update(dt); // 1人用はメニュー中に止まる
-  if (state !== 'pause') effects(dt);
+  if (state !== 'pause') { effects(dt); SK.update(dt, SK.open ? SK.stand.vc : camera); }
   if (state === 'menu') { menuT += dt * .06; camera.position.set(Math.sin(menuT) * 44, 15, Math.cos(menuT) * 44); camera.lookAt(-6, 6, -8); sky.position.copy(camera.position); }
   else if (state !== 'pause') { placeCamera(dt); hud(dt); }
   if (ac) { if (state === 'play') updateListener(); updateHums(state === 'play' && !MP.over && !(MP.solo && MP.menu)); }
-  composer.render();
+  if (SK.open === 'skin') SK.render(renderer, dt, scene.environment); else composer.render();
 }
 requestAnimationFrame(frame);
 { const t = document.body.textContent + WEAPONS.map(w => w.name).join('') + '0123456789首位残機秒次襲来無低重力戻正常損傷危険勝利使用可能あと人連続撃破脱落ウェーブまもなく足場へ軌道砲着弾落下した';
   await Promise.race([Promise.all(['400 20px "WDXL Lubrifont JP N"', '500 20px "M PLUS 1"', '400 20px Oxanium', '700 20px Oxanium'].map(f => document.fonts.load(f, t).catch(() => 0))), new Promise(r => setTimeout(r, 4000))]); }
 $('go').disabled = false; $('go').textContent = '出撃する';
 // 動作確認用
-if (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || window.FPS_DEV) window.__fps = { CFG, updateUnder, underGrid, crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
+if (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || window.FPS_DEV) window.__fps = { SK, wear, body4, redress, fxKill, CFG, updateUnder, underGrid, crossCode, readCross, cleanCross, drawCross, mpDie, throwNade, melee, callStrike, hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
 })();

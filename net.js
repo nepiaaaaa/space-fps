@@ -4,7 +4,7 @@
 window.FPSNet = (() => {
   const SERVER = 'wss://space-fps.space-fps.workers.dev'; // 中継サーバーの場所
   const CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', base = () => window.FPS_SERVER || (/\.workers\.dev$/.test(location.hostname) ? 'wss://' + location.host : SERVER); // Cloudflare で開いたときは同じ場所につなぐ
-  const N = { id: 0, boss: 1, host: false, code: '', open: false, info: null, handlers: {}, onrate() {}, onclose() {}, onleave() {}, onboss() {}, onbot() {} };
+  const N = { id: 0, boss: 1, host: false, code: '', open: false, info: null, handlers: {}, onrate() {}, onxp() {}, onclose() {}, onleave() {}, onboss() {}, onbot() {} };
   let ws = null, gen = 0, ev = [], fast = new Map(), last = 0, timer = 0, due = 0, ping = 0, heard = 0;
   const VER = '3'; // 通信の決まりの版。server/src/index.js と合わせる
   const deliver = m => { try { N.handlers[m.k]?.(m.d, m.f); } catch (e) { console.warn('受信データを処理できません', m.k, e); } };
@@ -31,7 +31,7 @@ window.FPSNet = (() => {
         if (g !== gen) return; heard = performance.now(); if (e.data === 'pong') return; let l; try { l = JSON.parse(e.data); } catch { return; }
         for (const [k, d, f, to] of l) {
           if (k === '_id') { clearTimeout(t); N.id = d; N.boss = 1; N.host = d === 1; N.code = code; N.open = true; ping = setInterval(() => { if (performance.now() - heard > 45000) return gone('対戦サーバーとの接続が切れました。'); if (s.readyState === 1) s.send('ping'); }, 15000); ok(code); }
-          else if (k === '_info') N.info = d; else if (k === '_rate') N.onrate(d); else if (k === '_left') N.onleave(d); else if (k === '_boss') { N.boss = d[0]; N.host = d[0] === N.id; N.onboss(d[0], !!d[1]); } else if (k[0] === '_' && N.open) return gone(WHY[k] || BAD); else if (k[0] === '_') return bad(WHY[k] || BAD, k);
+          else if (k === '_info') N.info = d; else if (k === '_rate') N.onrate(d); else if (k === '_xp') N.onxp(d); else if (k === '_left') N.onleave(d); else if (k === '_boss') { N.boss = d[0]; N.host = d[0] === N.id; N.onboss(d[0], !!d[1]); } else if (k[0] === '_' && N.open) return gone(WHY[k] || BAD); else if (k[0] === '_') return bad(WHY[k] || BAD, k);
           else if (N.host && to >= 100) N.onbot({ k, d, f, t: to }); else deliver({ k, d, f });
         }
       };
@@ -59,12 +59,14 @@ window.FPSNet = (() => {
   // ログイン。公開ページで開いたときだけ使える。結果は別ウィンドウが localStorage に書き、storage の知らせで受け取る
   const A = N.auth = { list: [], me: { on: false }, onchange() {} }, home = location.protocol === 'https:' || !!window.FPS_AUTH;
   const post = async (op, d) => { const r = await fetch('/auth/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...d }) }); if (!r.ok) throw new Error(op + ' ' + r.status); return r.json(); };
+  N.shop = async (op, d) => { const r = await fetch('/shop/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...d }) }); if (!r.ok) throw new Error(op + ' ' + r.status); return r.json(); };
+  N.look = () => { if (N.open) queue(['look', key, 0]); }; // 自分の装備をサーバーに読み直してもらう
   const again = () => { if (L.up && L.want < 0) say('me', { key, mode: -1 }); }; // レートの表示を取り直す
   A.load = async name => { if (!home) return; try { if (!A.list.length) { const l = await (await fetch('/auth/list')).json(); A.list = Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } if (!A.list.length) return; A.me = await post('me', { name }); } catch { return; } A.onchange(''); };
   A.login = async p => { // 先に空の窓を開く(押した直後でないと、ブラウザーに止められる)
     const w = window.open('about:blank', 'fps-login', 'popup,width=520,height=720'); try { const { url } = await post('start', { p, pop: !!w }); if (w) w.location.href = url; else location.href = url; A.onchange('開いた画面でログインしてください。'); } catch { w?.close(); A.onchange('ログインの準備ができませんでした。少し待ってから、もう一度押してください。'); }
   };
-  A.end = async op => { try { await post(op); } catch { A.onchange('通信できませんでした。もう一度押してください。'); return; } newKey(); A.me = { on: false }; again(); A.onchange(op === 'erase' ? 'アカウントとレートを削除しました。' : 'ログアウトしました。'); };
+  A.end = async op => { try { await post(op); } catch { A.onchange('通信できませんでした。もう一度押してください。'); return; } newKey(); A.me = { on: false }; again(); A.onchange(op === 'erase' ? 'アカウント、レート、スキンを削除しました。' : 'ログアウトしました。'); };
   addEventListener('storage', async e => { if (e.key !== 'spacefps.login' || !e.newValue) return; readKey(); if (e.newValue.startsWith('no')) { A.onchange('ログインしませんでした。'); return; } await A.load(); again(); A.onchange('ログインしました。', true); });
   addEventListener('pagehide', () => { L.close(); N.leave(); });
   return N;

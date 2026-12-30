@@ -77,7 +77,7 @@
   <div class="panel" id="p-main">
     <h1 id="title">宇宙FPS <small>試作版</small></h1>
     <p id="lead">低重力の宇宙ステーションで敵部隊を迎え撃て。重力はときどき消える。</p>
-    <button id="go" disabled>読み込み中…</button> <button id="n-open" class="sub">対戦</button> <button id="s-open" class="sub">設定</button>
+    <button id="go" disabled>読み込み中…</button> <button id="n-open" class="sub">対戦</button> <button id="k-open" class="sub">着せ替え</button> <button id="v-open" class="sub">バトルパス</button> <button id="s-open" class="sub">設定</button>
     <table>
       <tr><td><kbd data-k="KeyW" data-t="W">W</kbd><kbd data-k="KeyA" data-t="A">A</kbd><kbd data-k="KeyS" data-t="S">S</kbd><kbd data-k="KeyD" data-t="D">D</kbd></td><td>移動</td><td><kbd>左クリック</kbd></td><td>撃つ</td></tr>
       <tr><td><kbd data-k="ShiftLeft" data-t="Shift">Shift</kbd></td><td>スプリント、空中ではダッシュ</td><td><kbd>右クリック</kbd></td><td>照準をのぞく</td></tr>
@@ -122,6 +122,29 @@
     </div>
     <button id="n-back" class="sub">戻る</button>
     <p class="hint warn" id="n-msg" role="status"></p>
+  </div>
+  <div class="panel" id="p-skin" hidden>
+    <div id="k-left">
+      <h2>着せ替え</h2>
+      <div id="k-tabs"><button value="s">兵士</button><button value="r">ライフル</button><button value="g">ショットガン</button><button value="l">ランチャー</button><button value="b">ブレード</button></div>
+      <div id="k-grid"></div>
+      <button id="k-back" class="sub">戻る</button>
+      <p class="hint warn" id="k-msg" role="status"></p>
+    </div>
+    <div id="k-side">
+      <div id="k-view"><span id="k-load">読み込み中…</span></div>
+      <div id="k-info"><p><b id="k-name"></b> <span id="k-rar"></span></p><p id="k-fxn"></p><button id="k-act"></button> <button id="k-try" class="sub">キルエフェクトを見る</button><p class="hint" id="k-why"></p><a id="k-legal" href="/shop/legal" target="_blank" rel="noopener" hidden>特定商取引法に基づく表記</a></div>
+    </div>
+  </div>
+  <div class="panel" id="p-pass" hidden>
+    <h2 id="v-name"></h2>
+    <div class="row"><span><b id="v-tier"></b> <span id="v-xp"></span></span><button id="v-buy"></button></div>
+    <div class="bar" id="v-bar"><i id="b-xp"></i></div>
+    <p class="hint" id="v-why"></p>
+    <div id="v-track"></div>
+    <p class="hint">XPはオンラインの試合の時間、撃破数、勝利でたまります(1日4,000まで)。1人用ではたまりません。スキンで強さや当たり判定は変わりません。</p>
+    <button id="v-back" class="sub">戻る</button> <a id="v-legal" href="/shop/legal" target="_blank" rel="noopener" hidden>特定商取引法に基づく表記</a>
+    <p class="hint warn" id="v-msg" role="status"></p>
   </div>
   <div class="panel" id="p-set" hidden>
    <div id="set-main">
@@ -214,6 +237,9 @@
 </div>
 <script src="net.js"></script>
 <script src="sound.js"></script>
+<script src="items.js"></script>
+<script src="blades.js"></script>
+<script src="skins.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

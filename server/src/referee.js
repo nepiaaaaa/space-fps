@@ -136,13 +136,13 @@ export class Referee {
       const see = [...s].reverse().some(h => [...a].reverse().some(q => [1.1, 1.65, .4].some(y => !blocked([h.p[0], h.p[1] + (h.low ? EYE_LOW : EYE), h.p[2]], [q.p[0], q.p[1] + (q.low ? y * .6 : y), q.p[2]])))); if (!see) return this.flag(e, .3, now); // 壁ごしの命中
       cap = w.max(far); e.safe = 0; if (d.w < 2 && e.id < 100) { e.todo.push({ t: now, w: d.w, q: Object.assign(a.slice(), { id: o.id }) }); if (e.todo.length > 40) e.todo.shift(); if (!d.w && this.moving(e, o, now)) e.tick = now; }
     }
-    if (now < o.safe) return; this.damage(o, Math.min(d.d, cap), e.id, !!d.h && d.w < 2, now);
+    if (now < o.safe) return; this.damage(o, Math.min(d.d, cap), e.id, !!d.h && d.w < 2, now, d.w);
   }
-  damage(o, d, by, h, now) {
+  damage(o, d, by, h, now, w = -1) {
     const m = this.m; o.hp = this.hpOf(o, now) - d; o.hurt = now;
     if (o.hp > .01) { this.send(o.id, 'hit', { d: Math.round(d), h, hp: +o.hp.toFixed(1) }, by); return; }
     o.hp = 0; o.todo = []; o.dead = now; o.d++; o.streak = 0; o.strike = 0; const e = by !== o.id && m.e.get(by), l = o.hist, b = l[l.length - 1], a = l[l.length - 2], s = a && b.t > a.t ? 1000 / Math.max(50, b.t - a.t) : 0;
     if (e) { e.k++; if (m.size && e.t >= 0) m.score[e.t]++; if (++e.streak % STREAK === 0) e.strike = 1; }
-    this.send(0, 'die', { by, h, p: b?.p || [0, 0, 0], v: s ? b.p.map((v, i) => clamp((v - a.p[i]) * s, -30, 30)) : [0, 0, 0] }, o.id); o.hist = []; if (e && this.rule?.rated && e.k >= this.rule.goal) this.finish();
+    this.send(0, 'die', { by, h, w, p: b?.p || [0, 0, 0], v: s ? b.p.map((v, i) => clamp((v - a.p[i]) * s, -30, 30)) : [0, 0, 0] }, o.id); o.hist = []; if (e && this.rule?.rated && e.k >= this.rule.goal) this.finish();
   }
 }
