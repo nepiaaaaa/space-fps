@@ -858,10 +858,11 @@ function hud(dt) {
 // ───────── 操作とメニュー ─────────
 const view = $('view');
 let relock = 0;
+let rawMouse = true, lastMx = 0, lastMt = 0; // rawMouse: Windows の補正を通さない入力が使えているか
 function lock() {
   clearTimeout(relock);
-  let p; try { p = view.requestPointerLock({ unadjustedMovement: true }); } catch { p = view.requestPointerLock?.(); } // Windows のポインター加速を通さない
-  p?.catch?.(e => { if (e.name === 'NotSupportedError') return view.requestPointerLock(); relock = setTimeout(() => { if (state === 'play' && !document.pointerLockElement) view.requestPointerLock({ unadjustedMovement: true })?.catch?.(e => { if (e.name === 'NotSupportedError') view.requestPointerLock(); }); }, 1300); }); // Esc 直後は拒否されるため再試行
+  let p; try { p = view.requestPointerLock({ unadjustedMovement: true }); } catch { rawMouse = false; p = view.requestPointerLock?.(); } // Windows のポインター加速を通さない
+  p?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; return view.requestPointerLock(); } relock = setTimeout(() => { if (state === 'play' && !document.pointerLockElement) view.requestPointerLock({ unadjustedMovement: true })?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; view.requestPointerLock(); } }); }, 1300); }); // Esc 直後は拒否されるため再試行
 }
 function clearInput() { for (const k in keys) keys[k] = false; mouse.l = mouse.r = false; }
 function begin() {
@@ -882,7 +883,8 @@ fsLost = pause; // 全画面が解除されたら止める
 addEventListener('blur', () => { if (MP.on) clearInput(); else pause(); });
 document.addEventListener('mousemove', e => {
   if (state !== 'play' || !document.pointerLockElement) return;
-  if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return; // まれに出る飛び値を捨てる
+  // 速い振り向きは1回で 400 を超えるので、大きいだけでは捨てない。生の入力を使えない環境でだけ、直前と逆向きへ急に飛ぶ値(ブラウザの不具合)を捨てる
+  if (!rawMouse && Math.abs(e.movementX) > 400 && e.movementX * lastMx < 0 && e.timeStamp - lastMt < 40) { lastMx = 0; return; } lastMx = e.movementX; lastMt = e.timeStamp;
   const z = tanHalf(camera.fov) / tanHalf(vfov()), k = degPerCount() * S.trim * Math.PI / 180 * (1 + (Math.min(1, z) * S.ads - 1) * G.zoom); pl.yaw -= e.movementX * k; pl.pitch = clamp(pl.pitch - e.movementY * k, -1.54, 1.54);
 });
 view.addEventListener('mousedown', e => {
