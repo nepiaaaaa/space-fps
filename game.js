@@ -375,7 +375,11 @@ const guns = ['rifle', 'shotgun', 'launcher'].map((n, i) => {
     else o.material.envMapIntensity = 1.3; });
   g.scale.setScalar(.8); g.visible = false; vm.add(g); return g;
 });
-const muzzle = new THREE.Mesh(new THREE.OctahedronGeometry(.07), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+const muzzleTex = (() => { // ふちがぼけた小さな光
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.22, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})();
+const muzzle = new THREE.Mesh(new THREE.PlaneGeometry(.2, .2), new THREE.MeshBasicMaterial({ map: muzzleTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
 muzzle.position.set(.2, -.15, -.95); muzzle.visible = false; vm.add(muzzle);
 
 // ───────── 状態 ─────────
@@ -642,7 +646,7 @@ function fire() {
   G.ammo[i]--; G.nextShot = time + w.rate; G.recoil = Math.min(1.3, G.recoil + (w.auto ? .35 : 1)); pl.pitch = Math.min(1.54, pl.pitch + w.kick * .55); pl.yaw += rand(-1, 1) * w.kick * .25;
   SFX.shot[i](); muzzle.visible = true; muzzle.material.color.set(w.color).multiplyScalar(1.15); muzzle.rotation.z = rand(6); muzzle.scale.setScalar(rand(.45, .8) * (i ? 1.45 : 1) * (1 - G.zoom * .35)); G.muz = .03;
   camera.updateMatrixWorld(); const o = camera.getWorldPosition(V()), mz = muzzle.getWorldPosition(V()), base = camera.getWorldDirection(V());
-  flash(mz, w.color, 5); G.safeT = 0; const ends = [];
+  flash(mz, w.color, 2.5); G.safeT = 0; const ends = [];
   if (!w.pellets) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(w.color).multiplyScalar(2.4) }));
     m.position.copy(o).addScaledVector(base, .6); scene.add(m); rockets.push({ m, v: base.multiplyScalar(42), t: 4, dmg: w.dmg * pv(2) }); if (MP.on) NET.send('rocket', { p: arr(m.position), v: arr(rockets[rockets.length - 1].v) }); return;
