@@ -1,6 +1,6 @@
 // 対戦の審判。撃った側や部屋の主の言い分をそのまま信じず、命中・体力・得点・移動をサーバーで確かめる
 // 数字は game.js の CFG / WEAPONS / PVP と SPAWNS に合わせてある。片方を変えたら、もう片方も変える
-const HP = 100, REGEN_DELAY = 4000, REGEN = 40, RESPAWN = 2700, PROTECT = 1500, STREAK = 5, LOW = 30, ZERO = 13;
+const HP = 100, REGEN_DELAY = 4000, REGEN = 40, RESPAWN = 2700, PROTECT = 2500, STREAK = 5, LOW = 30, ZERO = 13;
 const SPEED = 42, BURST = 30, EYE = 1.6, EYE_LOW = .95; // 1秒に動ける距離と、回線の乱れのために見逃す距離(m)
 const KICK = 30; // 怪しさがここまでたまると外す。1秒に1ずつ減る
 export const SPAWNS = [[0, 0, 28], [0, 0, -28], [28, 0, 10], [-28, 0, -10], [24, 3.2, 21], [-24, 3.2, -21], [24, 3.2, -21], [-24, 3.2, 21], [12, 0, 12], [-12, 0, -12], [46, 5, -3], [-46, 5, -3]];
@@ -73,19 +73,19 @@ export class Referee {
       if (!up || (!e.free && (now - e.dead < RESPAWN || !SPAWNS.some(s => dist(s, p) < 8)))) return [...p, d[3], d[4], d[5] & 11];
       Object.assign(e, { hp: HP, hurt: 0, safe: now + PROTECT, hist: [], nades: 1, rockets: 6, streak: 0, strike: 0, under: 0, tok: BURST, free: false });
     } else if (last) {
-      const go = dist(last.p, p); if (go > e.tok || inside(p)) { if (now - e.fix > 600) { e.fix = now; if (go > e.tok) this.flag(e, 5, now); /* 戻す指示が届くまでの分は数えない */ this.send(e.id, 'fix', last.p, 0); } return [...last.p, d[3], d[4], d[5] & 11 | 4]; }
+      const go = dist(last.p, p); if (go > e.tok || inside(p)) { if (now - e.fix > 600) { e.fix = now; if (go > e.tok) this.flag(e, 5, now); /* 戻す指示が届くまでの分は数えない */ this.send(e.id, 'fix', last.p, 0); } return [...last.p, d[3], d[4], d[5] & 11 | 4 | (now < e.safe ? 16 : 0)]; }
       e.tok -= go;
     }
     e.hist.push({ t: now, p, low: !!(d[5] & 2) }); if (e.hist.length > 14) e.hist.shift();
     // 落下と床下の危険区域。本人が知らせてこないときは、こちらで減らす
     if (p[1] < -34) this.damage(e, 999, 0, false, now); else if (p[1] < -1.2 && (now - this.m.t0) / 1000 % (LOW + ZERO) > LOW + .5) { e.under ||= now; if (now - e.under > 3000 && now - Math.max(e.selfAt || 0, e.unT || 0) > 1000) { e.unT = now; this.damage(e, 40, 0, false, now); } } else e.under = 0;
-    return [...p, d[3], d[4], d[5] & 11 | (e.hp > 0 ? 4 : 0)];
+    return [...p, d[3], d[4], d[5] & 11 | (e.hp > 0 ? 4 : 0) | (now < e.safe ? 16 : 0)];
   }
   often(e, key, times, now) { let l = e.fires.get(key); if (!l) e.fires.set(key, l = []); while (l.length && now - l[0] > 6500) l.shift(); if (times.some(([ms, n]) => l.filter(t => now - t < ms).length >= n)) return false; l.push(now); return true; }
   gadget(k, e, d, now) {
     const p = vec(d?.p), me = e.hist[e.hist.length - 1]?.p, late = ms => { const i = e.ev.findIndex(q => q.k === (k === 'boom' ? 'rocket' : 'nade') && now - q.t < ms); return i >= 0 && e.ev.splice(i, 1); }; if (!p || !me) return null; e.ev = e.ev.filter(q => now - q.t < 6000);
     if (k === 'rocket' || k === 'nade') { const v = vec(d.v), key = k === 'rocket' ? 'rockets' : 'nades'; if (!v || !(e.hp > 0) || e[key] < 1 || dist(p, me) > 12) return null; e[key]--; e.safe = 0; e.ev.push({ k, t: now }); return { p, v }; }
-    if (k === 'boom' && !late(5000)) return null; if (k === 'well' && !late(2500)) return null; if (k === 'strike') { if (!e.strike || !(e.hp > 0) || dist(p, me) > 100) return null; e.strike = 0; }
+    if (k === 'boom' && !late(5000)) return null; if (k === 'well' && !late(2500)) return null; if (k === 'strike') { if (!e.strike || !(e.hp > 0) || dist(p, me) > 100) return null; e.strike = 0; e.safe = 0; }
     e.ev.push({ k, t: now, p, got: new Set() }); return { p };
   }
   hit(e, d, o, now) {

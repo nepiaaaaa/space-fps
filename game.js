@@ -451,7 +451,7 @@ let G = {};
 // 友達対戦の状態。NET は通信(net.js)、MP は試合
 const NET = window.FPSNet, MP = { on: false, menu: false, t0: 0, players: new Map(), over: false, solo: false, bots: [], size: 0, score: [0, 0], busy: false }; // size: 1チームの人数(0 は個人戦)
 const teamOf = id => MP.players.get(id)?.t ?? -1, mates = (a, b) => MP.size > 0 && a !== b && teamOf(a) >= 0 && teamOf(a) === teamOf(b), mate = id => mates(NET.id, id);
-const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 1.5, streak: 5, scale: [.82, .74, .36] }; // scale: 武器ごとの対人ダメージ倍率
+const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 2.5, streak: 5, scale: [.82, .74, .36] }; // scale: 武器ごとの対人ダメージ倍率
 const pv = i => MP.on ? PVP.scale[i] : 1, arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function reset() {
   for (const a of [enemies, bolts, rockets, items, grens, wells, corpses, strikes]) { a.forEach(e => scene.remove(e.m)); a.length = 0; }
@@ -595,7 +595,9 @@ function dmgNum(e, d, head) { // 与えたダメージを敵のそばに出す
 }
 function damageEnemy(e, d, head, w = 0) { // w: 0〜2 は武器の番号、3 近接、4 重力グレネード、5 軌道砲、6 ブレード(サーバーの確認に使う)
   if (e.net) { // 対戦相手には「当たった」と伝え、体力は相手側で減らす
-    if (!e.alive || MP.over || mate(e.net)) return; dmgNum(e, d, head); G.hitT = .12; $('hit').style.color = head ? '#ffd23f' : '#fff'; e.flash = 1; head ? SFX.head() : SFX.hit();
+    if (!e.alive || MP.over || mate(e.net)) return;
+    if (e.shield.visible) { dmgNum(e, d, false); const q = dnums.find(n => n.e === e && n.t > .7); if (q) { q.el.textContent = '無敵'; q.n = 0; } G.hitT = .12; $('hit').style.color = '#6fe3ff'; SFX.impact(e.m.position); NET.send('hit', { d: Math.round(d), h: !!head, w }, e.net); return; } // 復活直後。減らすかどうかはサーバーが決める
+    dmgNum(e, d, head); G.hitT = .12; $('hit').style.color = head ? '#ffd23f' : '#fff'; e.flash = 1; head ? SFX.head() : SFX.hit();
     NET.send('hit', { d: Math.round(d), h: !!head, w }, e.net); return;
   }
   if (e.hp <= 0) return; dmgNum(e, d, head); e.hp -= d; e.flash = 1; G.hitT = .12; $('hit').style.color = e.hp <= 0 ? '#ff6a4d' : head ? '#ffd23f' : '#fff';
@@ -753,7 +755,7 @@ function updateGravity(dt) {
 }
 const wellMat = new THREE.MeshBasicMaterial({ color: 0x000000 }), wellRing = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 function throwNade() {
-  if (G.deadT > 0 || MP.over) return; if (G.nades <= 0) { SFX.empty(); return; } G.nades--; SFX.swing();
+  if (G.deadT > 0 || MP.over) return; if (G.nades <= 0) { SFX.empty(); return; } G.nades--; G.safeT = 0; SFX.swing();
   const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })), d = camera.getWorldDirection(V());
   m.position.copy(camera.position).addScaledVector(d, .5); scene.add(m); grens.push({ m, v: d.multiplyScalar(24).addScaledVector(pl.vel, .5), t: 1.1 }); const g = grens[grens.length - 1]; if (MP.on) NET.send('nade', { p: arr(m.position), v: arr(g.v) });
 }
@@ -795,7 +797,7 @@ function updateGadgets(dt) {
 }
 function callStrike() {
   if (!G.strike || G.deadT > 0 || MP.over) return; const d = camera.getWorldDirection(V()), o = camera.position; let t = rayBoxes(o, d, 80); for (const e of enemies) t = Math.min(t, enemyHit(o, d, e).t);
-  G.strike = 0; const p = o.clone().addScaledVector(d, t); addStrike(p, false); if (MP.on) NET.send('strike', { p: arr(p) }); banner('軌道砲 着弾まで 1 秒');
+  G.strike = 0; G.safeT = 0; const p = o.clone().addScaledVector(d, t); addStrike(p, false); if (MP.on) NET.send('strike', { p: arr(p) }); banner('軌道砲 着弾まで 1 秒');
 }
 // ブレード: 近くの敵へ踏み込んで、前方をまとめて斬る。振り始めから 0.17 秒間、刃に触れた敵へ1回ずつ当たる
 const reachOf = (e, o, d) => { if (e.net && (!e.alive || mate(e.net))) return null; const q = v1.subVectors(e.m.position, o), l = Math.max(0, q.length() - e.T.r * .5), a = q.normalize().dot(d); return l <= CFG.bladeLunge && canSee(o, e.m.position) ? { l, a } : null; };
@@ -814,7 +816,7 @@ function melee() {
   if (blade()) return slash();
   if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.9;
   for (const e of enemies) { v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && v1.normalize().dot(d) > .55 && canSee(o, e.m.position)) { bd = l; best = e; } }
-  if (best) { pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
+  if (best) { G.safeT = 0; pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
 }
 const hp0 = V();
 function enemyHit(o, d, e) { // 歩兵は頭・胴・脚に分けて判定
@@ -932,6 +934,7 @@ function hud(dt) {
   const $ = hudEl;
   if ((bannerT -= dt) < 0) $('banner').style.opacity = 0;
   const w = WEAPONS[G.weapon], pc = v => clamp(v * 100, 0, 100) + '%';
+  { const on = MP.on && !MP.over && !(G.deadT > 0) && time < G.safeT; $('prot').hidden = !on; if (on) { const l = G.safeT - time; $('prot-t').textContent = l.toFixed(1); $('b-prot').style.width = pc(l / PVP.protect); } }
   $('b-hp').style.width = $('b-hp2').style.width = pc(G.hp / CFG.hp); { const q = G.hp / CFG.hp, k = q <= .3 ? 'crit' : q <= .6 ? 'warn' : ''; if ($('vitals').className !== k) $('vitals').className = k; $('hp-st').textContent = q <= .3 ? '危険' : q <= .6 ? '損傷' : '正常'; }
   $('b-grav').style.width = G.wave || MP.on ? pc(G.gT / (G.zero ? CFG.zeroTime : CFG.lowTime)) : '100%';
   $('grav').className = G.zero ? 'zero' : ''; $('gname').textContent = G.zero ? '無重力' : '低重力'; $('gnum').textContent = (G.grav / 9.8).toFixed(1) + 'G';
@@ -1154,12 +1157,16 @@ const cleanName = t => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().sl
 const vec = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite) ? V(...a) : null;
 const nameOf = id => MP.players.get(id)?.name ?? '?';
 let myName = ''; try { myName = localStorage.getItem('spacefps.name') || ''; } catch {}
+const shieldGeo = new THREE.SphereGeometry(1, 28, 20), shieldMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 } }, // 復活直後の無敵を包む光
+  vertexShader: 'varying vec3 n,e,p;void main(){p=position;vec4 q=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);e=normalize(-q.xyz);gl_Position=projectionMatrix*q;}',
+  fragmentShader: 'uniform float t;varying vec3 n,e,p;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(e))),2.2),s=smoothstep(.93,1.,sin(p.y*16.-t*7.));gl_FragColor=vec4(vec3(.25,.85,1.4)*(f*1.5+s*.28+.07),1.);}' });
 function mpAvatar(id) { // 相手の姿
   let e = enemies.find(q => q.net === id); if (e) return e;
   const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
   m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.emissive.set(T.color); o.material.emissiveIntensity = mate(id) ? .17 : .075; } }); // 日陰でも見え、人ごとに色が違うようにする
   const sw = new THREE.Group(); for (const [k, c] of [[1, 2.2], [2.4, .35]]) { const q = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(c), transparent: k > 1, blending: k > 1 ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: k === 1, side: THREE.DoubleSide })); q.scale.set(1, 1.5, 1.5 * k); sw.add(q); const r = q.clone(); r.rotation.y = Math.PI / 2; r.scale.z *= .35; sw.add(r); } sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
-  e = { type: 'soldier', T, m, sw, slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
+  const shield = new THREE.Mesh(shieldGeo, shieldMat); shield.scale.set(.78, 1.25, .78); shield.position.y = -.12; shield.visible = false; m.add(shield);
+  e = { type: 'soldier', T, m, sw, shield, slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
 }
 function mpRemove(id) { const i = enemies.findIndex(e => e.net === id); if (i >= 0) { scene.remove(enemies[i].m); enemies.splice(i, 1); } }
 const TEAM_SPAWN = [[0, 0, 28], [24, 3.2, 21], [-24, 3.2, 21]];
@@ -1230,6 +1237,7 @@ function mpUpdate(dt) {
     const old = e.m.position, x = old.x, z = old.z; e.low += ((q.f & 2 ? 1 : 0) - e.low) * (1 - Math.exp(-14 * dt)); old.set(pos.x, pos.y + 1.1 - e.low * .45, pos.z); e.m.rotation.set(0, p.y + dy * k + Math.PI, 0); const sp = Math.min(14, Math.hypot(old.x - x, old.z - z) / Math.max(dt, .001));
     e.sp = (e.sp || 0) + (sp - (e.sp || 0)) * (1 - Math.exp(-10 * dt)); e.ph += e.sp * dt * 1.5; const [a, c, sa, sc] = e.m.userData.legs, amp = Math.min(.8, e.sp * .11) * (1 - e.low), w = e.ph * 1.4, L = e.low;
     if (q.f & 1) { a.rotation.x = Math.sin(w) * amp - amp * .15 - L * 1.3; c.rotation.x = -Math.sin(w) * amp - amp * .15 - L * .5; sa.rotation.x = Math.max(0, Math.cos(w)) * amp * 1.5 + .08 + L * 1.5; sc.rotation.x = Math.max(0, -Math.cos(w)) * amp * 1.5 + .08 + L * 1.7; } else { a.rotation.x = -.55; c.rotation.x = -.1; sa.rotation.x = .9; sc.rotation.x = .6; }
+    e.shield.visible = !!(b[b.length - 1].f & 16); shieldMat.uniforms.t.value = time;
     if (e.sw.visible = !!(q.f & 8)) { const s = clamp((time - e.slashAt) / .24, 0, 1), on = s < 1 ? 1 : 0; e.sw.rotation.set(on ? 1.4 : .7, on ? 1.2 - s * 2.4 : 0, 0); }
     e.flash = Math.max(0, e.flash - dt * 7); e.m.userData.eye.color.set(e.T.color).multiplyScalar(2.4 + e.flash * 5); e.m.updateMatrixWorld();
     if (e.alive) { const h = enemyHit(camera.position, v1, e).t; if (h < near_) { near_ = h; aim = nameOf(e.net); aimMate = mate(e.net); } if (mate(e.net)) nameTag(e); }
@@ -1269,7 +1277,7 @@ function botHurt(b, d, by, head) {
 }
 NET.onbot = m => { const b = MP.bots.find(q => q.id === m.t); if (b && m.k === 'hit' && NET.open) { if (b.hp > 0) { b.hp = m.d.hp; b.hurtAt = time; if (m.f && !b.seen) { b.tgt = m.f; b.look = 0; } } return; } if (b && m.k === 'hit' && Number.isFinite(m.d?.d) && m.d.d > 0) botHurt(b, m.d.d, m.f, m.d.h); };
 function botUpdate(b, dt) {
-  const L = b.L; if ((b.sendT = (b.sendT || 0) - dt) <= 0) { b.sendT = 1 / 20; NET.as(b.id, 'p', [...arr(b.p), +(b.yaw || 0).toFixed(3), +(b.pitch || 0).toFixed(3), (b.ground ? 1 : 0) | (b.hp > 0 ? 4 : 0)], 0, true); }
+  const L = b.L; if ((b.sendT = (b.sendT || 0) - dt) <= 0) { b.sendT = 1 / 20; NET.as(b.id, 'p', [...arr(b.p), +(b.yaw || 0).toFixed(3), +(b.pitch || 0).toFixed(3), (b.ground ? 1 : 0) | (b.hp > 0 ? 4 : 0) | (time < b.safeT ? 16 : 0)], 0, true); }
   if (b.hp <= 0) { if ((b.deadT -= dt) <= 0) botSpawn(b); return; }
   if (time - b.hurtAt > CFG.regenDelay) b.hp = Math.min(CFG.hp, b.hp + CFG.regen * dt);
   // 相手を決める
