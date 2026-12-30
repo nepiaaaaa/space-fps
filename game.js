@@ -480,6 +480,7 @@ function reset() {
 
 // ───────── 敵 ─────────
 for (const n of ['soldier', 'drone', 'chaser', 'heavy', 'boss']) models[n].traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material.name !== 'glow') o.material.envMapIntensity = 1.5; } });
+models.soldier.traverse(o => { if (o.isMesh && o.material.name !== 'glow') { o.material.color.setScalar(.6); o.material.envMapIntensity = 1; } }); // 白い服が明るい所で飛ばないように
 function enemyMesh(type) {
   const g = new THREE.Group(), m = models[type].clone(), eye = new THREE.MeshBasicMaterial({ color: new THREE.Color(ENEMY[type].color).multiplyScalar(2.4) });
   m.traverse(o => { if (o.isMesh && o.material.name === 'glow') { o.material = eye; o.castShadow = false; } }); g.add(m); g.userData.eye = eye;
@@ -1193,10 +1194,11 @@ let myName = ''; try { myName = localStorage.getItem('spacefps.name') || ''; } c
 const blinkOn = () => time * 5 % 1 < .55; // 復活直後の無敵の点滅(1秒に5回)
 const foeSteel = new THREE.MeshStandardMaterial({ color: 0x4a4f58, metalness: .8, roughness: .35 }), foeBlade = (() => { const h = new THREE.Shape([...EDGE.map(([y, z]) => [z, y]), [-.0165, .705], [.0205, .625], [.026, .13]].map(p => new THREE.Vector2(...p))); return new THREE.ExtrudeGeometry(h, { depth: .009, bevelEnabled: false }).translate(0, 0, -.0045).rotateY(-Math.PI / 2).scale(1.5, 1.5, 1.5); })();
 const foeEdge = strip([...EDGE.map(([y, z]) => [[0, y, z], [0, y, z - .05]])]);
+const tintSuit = (m, color, glow) => m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.color.set(0xffffff).lerp(new THREE.Color(color), .85).multiplyScalar(.7); o.material.emissive.set(color); o.material.emissiveIntensity = glow; } }); // 白い服を人ごと・チームごとの色に染める。日陰でも見えるよう、わずかに光らせる
 function mpAvatar(id) { // 相手の姿
   let e = enemies.find(q => q.net === id); if (e) return e;
   const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
-  m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.emissive.set(T.color); o.material.emissiveIntensity = mate(id) ? .17 : .075; } }); // 日陰でも見え、人ごとに色が違うようにする
+  tintSuit(m, T.color, mate(id) ? .17 : .075);
   const sw = new THREE.Group(), body = new THREE.Mesh(foeBlade, foeSteel); sw.add(body); for (const x of [0, Math.PI / 2]) { const q = new THREE.Mesh(foeEdge, addMat({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })); q.rotation.y = x; q.scale.set(1.5, 1.5, x ? .7 : 1.5); sw.add(q); }
   const arc = new THREE.Mesh(foeArc, arcMat(true)); arc.position.set(0, .3, .1); arc.visible = false; m.add(arc); sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
   e = { type: 'soldier', T, m, sw, arc, shield: { visible: false }, /* 無敵の間 true */ slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
@@ -1374,7 +1376,7 @@ Object.assign(NET.handlers, {
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
   caught(d) { if (!MP.players.has(d)) return; const li = document.createElement('div'); li.textContent = `${nameOf(d)} を不正の疑いで外しました`; $('kills').prepend(li); setTimeout(() => li.remove(), 9000); },
   fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
-  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
+  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); tintSuit(c, e.T.color, .05); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
   rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[2].color).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
   boom(d, f) { const p = vec(d?.p); if (!p || !MP.on) return; const i = rockets.findIndex(r => r.ghost === f); if (i >= 0) { scene.remove(rockets[i].m); rockets.splice(i, 1); } explode(p, 0x8dff7a, 1.9); },
   nade(d) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })); m.position.copy(p); scene.add(m); grens.push({ m, v, t: 1.1, ghost: true }); },
