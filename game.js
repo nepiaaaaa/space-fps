@@ -451,7 +451,7 @@ let G = {};
 // 友達対戦の状態。NET は通信(net.js)、MP は試合
 const NET = window.FPSNet, MP = { on: false, menu: false, t0: 0, players: new Map(), over: false, solo: false, bots: [], size: 0, score: [0, 0], busy: false }; // size: 1チームの人数(0 は個人戦)
 const teamOf = id => MP.players.get(id)?.t ?? -1, mates = (a, b) => MP.size > 0 && a !== b && teamOf(a) >= 0 && teamOf(a) === teamOf(b), mate = id => mates(NET.id, id);
-const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 2.5, streak: 5, scale: [.82, .74, .36] }; // scale: 武器ごとの対人ダメージ倍率
+const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 2.5, streak: 5, scale: [.82, .66, .36] }; // scale: 武器ごとの対人ダメージ倍率
 const pv = i => MP.on ? PVP.scale[i] : 1, arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function reset() {
   for (const a of [enemies, bolts, rockets, items, grens, wells, corpses, strikes]) { a.forEach(e => scene.remove(e.m)); a.length = 0; }
@@ -899,9 +899,9 @@ function placeCamera(dt) {
   const vk = tanHalf(camera.fov) / tanHalf(VM_FOV); vm.scale.set(vk, vk, 1);
   sky.position.copy(camera.position);
   const rl = G.reload > 0 ? Math.sin(Math.PI * (1 - G.reload / WEAPONS[G.weapon].reload)) : 0;
-  trail.visible = false;
+  trail.visible = false; const blink = MP.on && !MP.over && time < G.safeT && !blinkOn();
   guns.forEach((g, i) => {
-    g.visible = i === G.weapon && state !== 'menu' && !(G.deadT > 0); if (!g.visible) return;
+    g.visible = i === G.weapon && !blink && state !== 'menu' && !(G.deadT > 0); if (!g.visible) return;
     if (i === 3) return drawBlade(g);
     const z = G.zoom, ml = clamp(1 - (time - G.meleeAt) / .32, 0, 1), ms = Math.sin(ml * Math.PI), bob = 1 - z * .85, run = G.spr;
     g.position.set((.2 + Math.cos(G.bob * .8) * (.008 + run * .03)) * (1 - z) - run * .05, -.19 * (1 - z) + WEAPONS[i].adsY * .8 * z - rl * .14 - G.swap * .8 - run * .05 + Math.sin(G.bob * 1.6) * (.006 + run * .012) * bob, -.5 - z * .06 + G.recoil * (.07 - z * .04) - ms * .3);
@@ -1157,16 +1157,13 @@ const cleanName = t => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().sl
 const vec = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite) ? V(...a) : null;
 const nameOf = id => MP.players.get(id)?.name ?? '?';
 let myName = ''; try { myName = localStorage.getItem('spacefps.name') || ''; } catch {}
-const shieldGeo = new THREE.SphereGeometry(1, 28, 20), shieldMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 } }, // 復活直後の無敵を包む光
-  vertexShader: 'varying vec3 n,e,p;void main(){p=position;vec4 q=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);e=normalize(-q.xyz);gl_Position=projectionMatrix*q;}',
-  fragmentShader: 'uniform float t;varying vec3 n,e,p;void main(){float f=pow(1.-abs(dot(normalize(n),normalize(e))),2.2),s=smoothstep(.93,1.,sin(p.y*16.-t*7.));gl_FragColor=vec4(vec3(.25,.85,1.4)*(f*1.5+s*.28+.07),1.);}' });
+const blinkOn = () => time * 5 % 1 < .55; // 復活直後の無敵の点滅(1秒に5回)
 function mpAvatar(id) { // 相手の姿
   let e = enemies.find(q => q.net === id); if (e) return e;
   const m = enemyMesh('soldier'), T = { ...ENEMY.soldier, color: MP.size ? (mate(id) ? 0x3fa8ff : 0xff4a2e) : COLORS[(id - 1) % COLORS.length] }; m.visible = false; scene.add(m);
   m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.emissive.set(T.color); o.material.emissiveIntensity = mate(id) ? .17 : .075; } }); // 日陰でも見え、人ごとに色が違うようにする
   const sw = new THREE.Group(); for (const [k, c] of [[1, 2.2], [2.4, .35]]) { const q = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[3].color).multiplyScalar(c), transparent: k > 1, blending: k > 1 ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: k === 1, side: THREE.DoubleSide })); q.scale.set(1, 1.5, 1.5 * k); sw.add(q); const r = q.clone(); r.rotation.y = Math.PI / 2; r.scale.z *= .35; sw.add(r); } sw.position.set(.06, -.02, .42); sw.rotation.order = 'YXZ'; sw.visible = false; m.add(sw); // 手に持つブレード
-  const shield = new THREE.Mesh(shieldGeo, shieldMat); shield.scale.set(.78, 1.25, .78); shield.position.y = -.12; shield.visible = false; m.add(shield);
-  e = { type: 'soldier', T, m, sw, shield, slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
+  e = { type: 'soldier', T, m, sw, shield: { visible: false }, /* 無敵の間 true */ slashAt: -9, net: id, hp: 100, vel: V(), alive: false, buf: [], ph: 0, flash: 0, low: 0 }; enemies.push(e); return e;
 }
 function mpRemove(id) { const i = enemies.findIndex(e => e.net === id); if (i >= 0) { scene.remove(enemies[i].m); enemies.splice(i, 1); } }
 const TEAM_SPAWN = [[0, 0, 28], [24, 3.2, 21], [-24, 3.2, 21]];
@@ -1237,8 +1234,8 @@ function mpUpdate(dt) {
     const old = e.m.position, x = old.x, z = old.z; e.low += ((q.f & 2 ? 1 : 0) - e.low) * (1 - Math.exp(-14 * dt)); old.set(pos.x, pos.y + 1.1 - e.low * .45, pos.z); e.m.rotation.set(0, p.y + dy * k + Math.PI, 0); const sp = Math.min(14, Math.hypot(old.x - x, old.z - z) / Math.max(dt, .001));
     e.sp = (e.sp || 0) + (sp - (e.sp || 0)) * (1 - Math.exp(-10 * dt)); e.ph += e.sp * dt * 1.5; const [a, c, sa, sc] = e.m.userData.legs, amp = Math.min(.8, e.sp * .11) * (1 - e.low), w = e.ph * 1.4, L = e.low;
     if (q.f & 1) { a.rotation.x = Math.sin(w) * amp - amp * .15 - L * 1.3; c.rotation.x = -Math.sin(w) * amp - amp * .15 - L * .5; sa.rotation.x = Math.max(0, Math.cos(w)) * amp * 1.5 + .08 + L * 1.5; sc.rotation.x = Math.max(0, -Math.cos(w)) * amp * 1.5 + .08 + L * 1.7; } else { a.rotation.x = -.55; c.rotation.x = -.1; sa.rotation.x = .9; sc.rotation.x = .6; }
-    e.shield.visible = !!(b[b.length - 1].f & 16); shieldMat.uniforms.t.value = time;
-    if (e.sw.visible = !!(q.f & 8)) { const s = clamp((time - e.slashAt) / .24, 0, 1), on = s < 1 ? 1 : 0; e.sw.rotation.set(on ? 1.4 : .7, on ? 1.2 - s * 2.4 : 0, 0); }
+    { const on = !(e.shield.visible = !!(b[b.length - 1].f & 16)) || blinkOn(); for (const c of e.m.children) c.visible = on; }
+    if (e.sw.visible = !!(q.f & 8) && (!e.shield.visible || blinkOn())) { const s = clamp((time - e.slashAt) / .24, 0, 1), on = s < 1 ? 1 : 0; e.sw.rotation.set(on ? 1.4 : .7, on ? 1.2 - s * 2.4 : 0, 0); }
     e.flash = Math.max(0, e.flash - dt * 7); e.m.userData.eye.color.set(e.T.color).multiplyScalar(2.4 + e.flash * 5); e.m.updateMatrixWorld();
     if (e.alive) { const h = enemyHit(camera.position, v1, e).t; if (h < near_) { near_ = h; aim = nameOf(e.net); aimMate = mate(e.net); } if (mate(e.net)) nameTag(e); }
   }
