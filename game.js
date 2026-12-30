@@ -127,11 +127,12 @@ const FOVS = {
 };
 const FOV_K = { h: 1, h43: 4 / 3, v: 16 / 9 }, RAD = Math.PI / 360;
 const fovToH = (g, v) => 2 * Math.atan(Math.tan(v * RAD) * FOV_K[FOVS[g].base]) / RAD / 2, fovFromH = (g, h) => 2 * Math.atan(Math.tan(h * RAD) / FOV_K[FOVS[g].base]) / RAD / 2;
-const S = Object.assign({ fgame: 'raw', game: 'cod', val: 5, dpi: 800, trim: 1, ads: 1, fov: 100, preset: 'high', fps: false, vol: .5 }, PRESETS.high);
+const S = Object.assign({ fgame: 'raw', game: 'cod', val: 5, dpi: 800, trim: 1, ads: 1, fov: 100, preset: 'high', fps: false, vol: .5, foe: 1, ear: 'hp', sview: false, xcol: '#e9fbff', xsize: 8, xdot: false, dnum: true, adsT: false, crT: false, bind: {} }, PRESETS.high);
 try { Object.assign(S, JSON.parse(localStorage.getItem('spacefps.settings') || '{}')); } catch {}
 if (!GAMES[S.game]) S.game = 'cod';
 if (!FOVS[S.fgame]) S.fgame = 'raw';
 if (!(S.fval > 0)) S.fval = +fovFromH(S.fgame, S.fov).toFixed(1); S.fov = fovToH(S.fgame, S.fval);
+if (!S.bind || typeof S.bind !== 'object') S.bind = {}; if (!/^#[0-9a-f]{6}$/i.test(S.xcol)) S.xcol = '#e9fbff';
 const saveSettings = () => { try { localStorage.setItem('spacefps.settings', JSON.stringify(S)); } catch {} };
 const degPerCount = () => S.game === 'cm' ? 360 * 2.54 / (S.dpi * S.val) : S.val * GAMES[S.game].deg; // 1カウントあたりの角度
 const cm360 = () => 360 * 2.54 / (S.dpi * degPerCount());
@@ -288,13 +289,15 @@ function canSee(a, b) { tmpD.subVectors(b, a); const l = tmpD.length(); tmpD.div
 
 // ───────── 音(波形は sound.js が作る)─────────
 const store = { get: (k, d) => { try { return +(localStorage.getItem('spacefps.' + k) ?? d); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('spacefps.' + k, v); } catch {} } };
-let ac, master;
+let ac, master, foeBus;
 let volume = S.vol;
+function setVolume() { if (!ac) return; master.gain.value = volume; foeBus.gain.value = volume * S.foe; SOUND.speaker = S.ear === 'sp'; }
 function initAudio() {
   if (ac) { ac.resume(); return; }
   try { ac = new AudioContext(); } catch { return; }
-  master = ac.createGain(); master.gain.value = volume;
-  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = .002; comp.release.value = .14; master.connect(comp); comp.connect(ac.destination); SOUND.attach(ac, master);
+  master = ac.createGain(); foeBus = ac.createGain(); setVolume();
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = .002; comp.release.value = .14; master.connect(comp); comp.connect(ac.destination);
+  const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 14; lim.attack.value = .002; lim.release.value = .1; foeBus.connect(lim); lim.connect(ac.destination); SOUND.attach(ac, master, foeBus); // 敵の音は、自分の銃声につられて小さくならないよう別の通り道にする
   for (const [f, v] of [[55, .05], [82.6, .03], [110.4, .018]]) { // 低い環境音
     const o = ac.createOscillator(), g = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain();
     o.type = 'triangle'; o.frequency.value = f; g.gain.value = v; l.frequency.value = rand(.05, .13); lg.gain.value = v * .6;
@@ -302,24 +305,39 @@ function initAudio() {
   }
 }
 const play = (n, v = 1, o) => SOUND.play(n, { v, ...o });
-const sndD = V();
-function at(n, p, v = 1, o) { // 場所のある音。左右の向きと、遠いほど小さくこもる変化をつける
-  if (!ac) return; sndD.copy(p).sub(camera.position); const d = sndD.length(), side = d > .6 ? (sndD.x * Math.cos(pl.yaw) - sndD.z * Math.sin(pl.yaw)) / d : 0;
-  return SOUND.play(n, { v: v * near(p) ** 1.6, pan: side * .8 * Math.min(1, d / 4), cut: 20000 * Math.exp(-d / 32), ...o });
+const sndD = V(), sndF = V(), sndU = V(), ears = []; // ears: 画面に向きを出す音
+// 場所のある音の聞こえ方。遠いほど小さくこもり、壁のむこうはさらにこもる。真後ろも少しこもらせて、前と区別しやすくする
+function heard(p, ref) {
+  sndD.copy(p).sub(camera.position); const d = sndD.length(), open = d < 1.2 || canSee(p, camera.position), back = d > .5 ? clamp(-sndD.dot(camera.getWorldDirection(sndF)) / d, 0, 1) : 0;
+  const m = camera.matrixWorld.elements, side = d > .3 ? (sndD.x * m[0] + sndD.y * m[1] + sndD.z * m[2]) / d : 0;
+  return { d, open, side, v: (open ? 1 : .62) / (1 + (d / ref) ** 1.5), cut: Math.max(450, 20000 * Math.exp(-d / 45) * (open ? 1 : .11) * (1 - back * (S.ear === 'sp' ? .72 : .45))) };
 }
+function at(n, p, v = 1, { ref = 20, ...o } = {}) {
+  if (!ac) return null; const h = heard(p, ref); if (o.foe && S.sview && h.v * v > .035) ears.push({ p: p.clone(), t: .8, v: clamp(h.v * v * 1.6, .25, 1), c: o.kind || '#fff' });
+  return SOUND.play(n, { v: v * h.v, pos: arr(p), side: h.side, cut: h.cut, rev: clamp(.35 + h.d / 28, .35, 1.6), ...o });
+}
+const HUM = { drone: ['hdrone', .5, 8], chaser: ['hchaser', .75, 11], heavy: ['hheavy', .8, 13], boss: ['hboss', 1, 20], jet: ['jet', .6, 9] }, hums = new Map();
+function updateHums(on) { // 近い順に8体まで、駆動音を鳴らし続ける。無重力では歩兵や対戦相手も、動くとスラスターの音が出る
+  if (!ac) return; const l = [];
+  if (on) for (const e of enemies) { if (!e.m.visible || (e.net && !e.alive)) continue; const k = e.type === 'soldier' ? G.zero && (e.hv || 0) > 2 ? 'jet' : '' : e.type; if (HUM[k]) l.push([e, k, e.m.position.distanceTo(camera.position)]); }
+  l.sort((a, b) => a[2] - b[2]); const live = new Set();
+  for (const [e, k, d] of l.slice(0, 8)) { if (d > 60) break; const [n, v, ref] = HUM[k]; let h = hums.get(e); if (h && h.k !== k) { h.s.stop(); h = null; } if (!h) hums.set(e, h = { k, s: SOUND.keep(n, arr(e.m.position)), q: 0 }); live.add(e); if (time >= h.q || time < h.q - 1) { h.q = time + .08; h.h = heard(e.m.position, ref); } h.s.set(arr(e.m.position), v * h.h.v * (e.net && mate(e.net) ? .3 : 1) * (k === 'jet' ? clamp(e.hv / 14, .25, 1) : 1), h.h.cut, h.h.side); }
+  for (const [e, h] of hums) if (!live.has(e)) { h.s.stop(); hums.delete(e); }
+}
+function updateListener() { camera.updateMatrixWorld(); const m = camera.matrixWorld.elements; SOUND.listen([m[12], m[13], m[14]], [-m[8], -m[9], -m[10]], [m[4], m[5], m[6]]); }
 const safe = f => (...a) => { try { return f(...a); } catch (e) { console.error('音を鳴らせません', e); } }; // 音の失敗でゲームを止めない
 const GUNS = ['rifle', 'shotgun', 'launcher']; let reloadSnd = [];
 const stopReload = () => { for (const s of reloadSnd) try { s?.stop(); } catch {} reloadSnd = []; };
 const SFX = {
   shot: [() => play('rifle', .5), () => { play('shotgun', .85); play('pump', .34, { delay: .32 }); }, () => play('launcher', .8)],
-  foeShot: (i, p) => at(GUNS[i] || 'rifle', p, i ? .85 : .55),
-  impact: p => at('impact', p, .2, { jit: .15 }),
-  hit: () => play('hit', .34, { rev: 0 }), head: () => play('head', .36, { rev: .3 }), kill: () => play('kill', .42, { rev: .3 }), down: p => at('down', p, .6),
-  boom: (p, z) => at('boom', p, Math.min(1.15, .6 + z * .2), { rate: clamp(1.25 - z * .13, .7, 1.2) }),
-  hurt: () => play('hurt', .55, { rev: 0 }), enemy: (p, r) => at('enemy', p, .5, { rate: r }),
-  alarm: p => p ? at('alarm', p, .5) : play('alarm', .28), grav: on => play(on ? 'zero' : 'land0', .6), well: p => at('well', p, .8, { jit: 0 }), beam: p => at('beam', p, 1.2),
+  foeShot: (i, p, m) => at(GUNS[i] || 'rifle', p, (i ? 1 : .8) * (m ? .5 : 1), { ref: 26, foe: !m, kind: '#ff7a4a' }),
+  impact: p => at('impact', p, .3, { jit: .15 }),
+  hit: () => play('hit', .34, { rev: 0 }), head: () => play('head', .36, { rev: .3 }), kill: () => play('kill', .42, { rev: .3 }), down: p => at('down', p, .7),
+  boom: (p, z) => at('boom', p, Math.min(1.15, .6 + z * .2), { ref: 30, rate: clamp(1.25 - z * .13, .7, 1.2) }),
+  hurt: () => play('hurt', .55, { rev: 0 }), enemy: (p, r) => at('enemy', p, .75, { rate: r, ref: 24, foe: true, kind: '#ff7a4a' }),
+  alarm: p => p ? at('alarm', p, .7, { ref: 35 }) : play('alarm', .28), grav: on => play(on ? 'zero' : 'land0', .6), well: p => at('well', p, .9, { jit: 0 }), beam: p => at('beam', p, 1.2, { ref: 45 }),
   slide: () => play('slide', .4), swing: () => play('swing', .4), punch: () => play('punch', .7), dash: () => play('dash', .4), pad: () => play('pad', .5),
-  step: v => play('step', v, { jit: .08, rev: .5 }), foeStep: p => at('step', p, .5, { jit: .08 }), jump: () => play('jump', .24), land: v => play('land', v),
+  step: v => play('step', v * .7, { jit: .08, rev: .5 }), foeStep: (p, v) => at('foestep', p, v, { jit: .08, ref: 10, foe: true, kind: '#7deeff' }), foeLand: (p, v) => at('land', p, v, { ref: 12, foe: true, kind: '#7deeff' }), foeJump: (p, v) => at('dash', p, v, { ref: 10, foe: true, kind: '#7deeff', rate: 1.25 }), foeReload: (p, v) => ['magout', 'magin', 'bolt'].forEach((n, i) => at(n, p, v, { ref: 8, foe: true, kind: '#7deeff', delay: [.1, .85, 1.25][i] })), jump: () => play('jump', .24), land: v => play('land', v),
   empty: () => play('empty', .4), draw: () => play('draw', .36), item: () => play('item', .4), wave: () => play('wave', .42), ui: () => play('ui', .25, { rev: 0, jit: 0 }),
   reload: (i, d) => { stopReload(); reloadSnd = (i === 1 ? [['shell', .12], ['shell', .3], ['shell', .48], ['shell', .64], ['pump', .8]] : i === 2 ? [['magout', .08], ['cell', .4], ['magin', .82]] : [['magout', .1], ['magin', .55], ['bolt', .8]]).map(([n, k]) => play(n, .42, { delay: d * k, rev: .4 })); },
 };
@@ -529,12 +547,17 @@ function shootBolt(e, head, dist) {
   m.position.copy(from).addScaledVector(d, T.r + .2); m.lookAt(head); m.scale.z = 3.2; if (e.type === 'boss') m.scale.multiplyScalar(1.5);
   scene.add(m); bolts.push({ m, v: d.multiplyScalar(T.bolt), t: 5, dmg: T.dmg }); SFX.enemy(from, { soldier: 1, drone: 1.3, heavy: .72, boss: .6 }[e.type]);
 }
+const dnums = [], dnumV = V();
+function dmgNum(e, d, head) { // 与えたダメージを敵のそばに出す
+  if (!S.dnum) return; let q = dnums.find(n => n.e === e && n.t > .55); if (!q) { q = dnums.length < 14 ? { el: $('dnums').appendChild(document.createElement('span')) } : dnums.reduce((a, b) => a.t < b.t ? a : b); if (!dnums.includes(q)) dnums.push(q); q.n = 0; q.p = e.m.position.clone(); q.x = rand(-14, 14); }
+  q.e = e; q.n += Math.max(1, Math.round(d)); q.t = .8; q.el.textContent = q.n; q.el.className = head ? 'h' : '';
+}
 function damageEnemy(e, d, head) {
   if (e.net) { // 対戦相手には「当たった」と伝え、体力は相手側で減らす
-    if (!e.alive || MP.over || mate(e.net)) return; G.hitT = .12; $('hit').style.color = head ? '#ffd23f' : '#fff'; e.flash = 1; head ? SFX.head() : SFX.hit();
+    if (!e.alive || MP.over || mate(e.net)) return; dmgNum(e, d, head); G.hitT = .12; $('hit').style.color = head ? '#ffd23f' : '#fff'; e.flash = 1; head ? SFX.head() : SFX.hit();
     NET.send('hit', { d: Math.round(d), h: !!head }, e.net); return;
   }
-  if (e.hp <= 0) return; e.hp -= d; e.flash = 1; G.hitT = .12; $('hit').style.color = e.hp <= 0 ? '#ff6a4d' : head ? '#ffd23f' : '#fff';
+  if (e.hp <= 0) return; dmgNum(e, d, head); e.hp -= d; e.flash = 1; G.hitT = .12; $('hit').style.color = e.hp <= 0 ? '#ff6a4d' : head ? '#ffd23f' : '#fff';
   if (e.type === 'soldier' && e.fire < .25 && !e.left) e.fire = .25; // のけぞり
   if (e.hp <= 0) kill(e, true, head ? 'ヘッドショット' : '', head ? 50 : 0); else head ? SFX.head() : SFX.hit();
 }
@@ -549,7 +572,7 @@ function kill(e, scored, label = '', bonus = 0) {
   if (!scored) return;
   SFX.kill(); if (label === 'ヘッドショット') SFX.head();
   G.kills++; G.combo = Math.min(G.combo + 1, 10); G.comboT = 4; const pts = (e.T.score + bonus) * G.combo; G.score += pts; feed(`+${pts}`, label);
-  if (++G.streak % CFG.streak === 0) { G.strike = 1; banner(`${G.streak} 連続撃墜  F キーで軌道砲`); SFX.wave(); }
+  if (++G.streak % CFG.streak === 0) { G.strike = 1; banner(`${G.streak} 連続撃墜  ${keyName(S.bind.KeyF || 'KeyF')} キーで軌道砲`); SFX.wave(); }
   const r = rand();
   if (e.type === 'boss') { item('grav', p); item('ammo', p.clone().add(V(2, 0, 0))); } else if (r < .13) item('grav', p); else if (r < .25 || e.type === 'heavy') item('ammo', p);
 }
@@ -639,13 +662,13 @@ function movePlayer(dt) {
   if (p.y < -28) { if (MP.on) hurt(999, null); else { p.copy(G.safe); v.set(0, 0, 0); hurt(30, null); banner('落下した'); } }
 }
 function selectWeapon(i) { if (i === G.weapon || !WEAPONS[i]) return; G.weapon = i; G.reload = 0; G.swap = .28; G.nextShot = Math.max(G.nextShot, time + .28); stopReload(); SFX.draw(); }
-function reload() { const w = WEAPONS[G.weapon]; if (G.reload > 0 || G.ammo[G.weapon] === w.mag || G.res[G.weapon] <= 0) return; G.reload = w.reload; SFX.reload(G.weapon, w.reload); }
+function reload() { const w = WEAPONS[G.weapon]; if (G.reload > 0 || G.ammo[G.weapon] === w.mag || G.res[G.weapon] <= 0) return; G.reload = w.reload; SFX.reload(G.weapon, w.reload); if (MP.on) NET.send('act', 1); }
 function fire() {
   const i = G.weapon, w = WEAPONS[i];
   if (MP.over || time < G.nextShot || G.reload > 0 || G.spr > .45 || time - G.meleeAt < .35) return;
   if (G.ammo[i] <= 0) { if (G.res[i] > 0) reload(); else if (G.trigger) SFX.empty(); G.trigger = false; return; }
   if (!w.auto && !G.trigger) return; G.trigger = false;
-  G.ammo[i]--; G.nextShot = time + w.rate; G.recoil = Math.min(1.3, G.recoil + (w.auto ? .35 : 1)); pl.pitch = Math.min(1.54, pl.pitch + w.kick * .55); pl.yaw += rand(-1, 1) * w.kick * .25;
+  G.shots = (G.shots || 0) + 1; G.ammo[i]--; G.nextShot = time + w.rate; G.recoil = Math.min(1.3, G.recoil + (w.auto ? .35 : 1)); pl.pitch = Math.min(1.54, pl.pitch + w.kick * .55); pl.yaw += rand(-1, 1) * w.kick * .25;
   SFX.shot[i](); muzzle.visible = true; muzzle.material.color.set(w.color).multiplyScalar(1.15); muzzle.rotation.z = rand(6); muzzle.scale.setScalar(rand(.45, .8) * (i ? 1.45 : 1) * (1 - G.zoom * .35)); G.muz = .03;
   camera.updateMatrixWorld(); const o = camera.getWorldPosition(V()), mz = muzzle.getWorldPosition(V()), base = camera.getWorldDirection(V());
   flash(mz, w.color, 2.5); G.safeT = 0; const ends = [];
@@ -664,7 +687,7 @@ function fire() {
     if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1.35 - t / 38, .25, 1) : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
     else if (t < 199) burst(end, w.color, 4, 4, .08, .3);
   }
-  for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e)); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
+  if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e)); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
   if (MP.on) NET.send('shot', { w: i, e: ends });
 }
 // 重力の切り替え
@@ -785,9 +808,12 @@ function update(dt) {
   }
 }
 function effects(dt) {
-  if (dt > 0 && !G.zero) for (const e of enemies) if (e.type === 'soldier' && e.m.visible) { // 近くの足音
-    const p = e.m.position, l = e.stepP ??= p.clone(), dx = Math.hypot(p.x - l.x, p.z - l.z); if (Math.abs(p.y - l.y) < .6 * dt && dx < 1) e.stepD = (e.stepD || 0) + dx; l.copy(p);
-    if (e.stepD > 2.4) { e.stepD = 0; if (p.distanceTo(pl.pos) < 24) SFX.foeStep(p); }
+  if (dt > 0) for (const e of enemies) if (e.type === 'soldier' && e.m.visible) { // 足音・跳ぶ音・着地。しゃがみ歩きはほとんど聞こえず、走ると遠くまで届く
+    const p = e.m.position, l = e.stepP ??= p.clone(), dx = Math.hypot(p.x - l.x, p.z - l.z), dy = p.y - l.y, far = dx + Math.abs(dy) > 2, sp = far ? 0 : Math.hypot(dx, dy) / dt, m = e.net && mate(e.net) ? .3 : 1; l.copy(p); e.hv = (e.hv || 0) + (sp - (e.hv || 0)) * (1 - Math.exp(-9 * dt));
+    const b = e.buf, on = !G.zero && (e.net ? !!(b[1] || b[0])?.f && !!((b[1] || b[0]).f & 1) : !!e.ground), low = e.net && !!((b[1] || b[0])?.f & 2);
+    if (far) { e.onG = on; e.stepD = 0; continue; }
+    if (on) { e.stepD = (e.stepD || 0) + dx; if (e.stepD > (e.hv > 8 ? 2.7 : 2.2)) { e.stepD = 0; SFX.foeStep(p, (low ? .1 : clamp(e.hv / 7, .55, 1.4)) * m); } }
+    if (!G.zero && e.onG !== undefined && on !== e.onG) { if (on) { if (e.airT > .3) SFX.foeLand(p, .8 * m); } else e.airT = 0; } if (!on) { const a = e.airT || 0; e.airT = a + dt; if (a <= .12 && e.airT > .12 && dy > 0 && !G.zero) SFX.foeJump(p, .45 * m); } e.onG = on;
   }
   updateParts(dt);
   for (const l of lights) l.intensity *= Math.exp(-11 * dt);
@@ -817,7 +843,11 @@ function placeCamera(dt) {
 }
 
 // ───────── 画面表示 ─────────
-const radar = $('radar').getContext('2d');
+const radar = $('radar').getContext('2d'), earC = $('ears').getContext('2d'); let earOn = false;
+function drawEars(dt) { // 音がした向きを、照準のまわりの弧で示す(設定で入れたときだけ)
+  if (!S.sview) ears.length = 0; if (!ears.length && !earOn) return; const c = earC; c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, 420, 420); earOn = ears.length > 0; c.lineCap = 'round';
+  for (let i = ears.length - 1; i >= 0; i--) { const q = ears[i]; if ((q.t -= dt) <= 0) { ears.splice(i, 1); continue; } const a = Math.atan2(q.p.x - pl.pos.x, -(q.p.z - pl.pos.z)) + pl.yaw - Math.PI / 2, w = .1 + q.v * .12; c.globalAlpha = clamp(q.t * 2, 0, 1) * (.35 + q.v * .65); c.strokeStyle = q.c; c.lineWidth = 3 + q.v * 5; c.beginPath(); c.arc(210, 210, 185, a - w, a + w); c.stroke(); } c.globalAlpha = 1;
+}
 let bannerT = 0, feedT = 0;
 function feed(pts, label) { $('feed').innerHTML = `<b>${pts}</b> ${label}`; $('feed').style.opacity = 1; feedT = 1.2; }
 function banner(s) { $('banner').textContent = s; $('banner').style.opacity = 1; bannerT = 1.8; }
@@ -840,6 +870,8 @@ function hud(dt) {
   $('wname').textContent = w.name; $('ammo').textContent = G.ammo[G.weapon]; $('mag').className = G.reload > 0 ? 're' : G.ammo[G.weapon] <= w.mag * .25 ? 'low' : ''; $('mag').style.setProperty('--n', w.mag); $('b-mag').style.width = pc(G.reload > 0 ? 1 - G.reload / w.reload : G.ammo[G.weapon] / w.mag); $('reserve').textContent = '/ ' + (w.reserve === Infinity ? '∞' : G.res[G.weapon]);
   const slots = WEAPONS.map((q, i) => i === G.weapon ? `<b>${i + 1}</b>` : i + 1).join('  '); if ($('slots').innerHTML !== slots) $('slots').innerHTML = slots;
   $('cross').style.setProperty('--g', 5 + G.recoil * 9 + (G.weapon === 1 ? 9 : 0) - G.zoom * 3 + 'px');
+  for (const q of dnums) { q.t -= dt; const on = q.t > 0 && (dnumV.copy(q.p).setY(q.p.y + .9 + (.8 - q.t) * .7).project(camera), dnumV.z < 1); q.el.style.opacity = on ? clamp(q.t * 3, 0, 1) : 0; if (on) q.el.style.transform = `translate(${((dnumV.x + 1) * innerWidth / 2 + q.x).toFixed(1)}px,${((1 - dnumV.y) * innerHeight / 2).toFixed(1)}px)`; }
+  drawEars(dt);
   G.hitT = Math.max(0, G.hitT - dt); $('hit').style.opacity = G.hitT > 0 ? 1 : 0;
   G.vig = Math.max(0, G.vig - dt * 2); $('vignette').style.opacity = Math.max(G.vig * .8, (1 - G.hp / CFG.hp) * .85);
   G.dirT = Math.max(0, G.dirT - dt); $('dmgdir').style.opacity = G.dirT;
@@ -866,6 +898,11 @@ function lock() {
   let p; try { p = view.requestPointerLock({ unadjustedMovement: true }); } catch { rawMouse = false; p = view.requestPointerLock?.(); } // Windows のポインター加速を通さない
   p?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; return view.requestPointerLock(); } relock = setTimeout(() => { if (state === 'play' && !document.pointerLockElement) view.requestPointerLock({ unadjustedMovement: true })?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; view.requestPointerLock(); } }); }, 1300); }); // Esc 直後は拒否されるため再試行
 }
+// キーの割り当て。中では元のキー名で扱い、ここで置き換える
+const ACTIONS = { KeyW: '前へ', KeyS: '後ろへ', KeyA: '左へ', KeyD: '右へ', Space: 'ジャンプ', ShiftLeft: 'スプリント・ダッシュ', KeyC: 'しゃがむ・スライディング', KeyR: 'リロード', KeyV: '近接攻撃', KeyG: '重力グレネード', KeyF: '軌道砲' };
+const PAIR = { ShiftRight: 'ShiftLeft', ControlLeft: 'KeyC', ControlRight: 'KeyC' };
+const keyName = c => ({ Space: 'Space', ShiftLeft: '左Shift', ShiftRight: '右Shift', ControlLeft: '左Ctrl', ControlRight: '右Ctrl', AltLeft: '左Alt', AltRight: '右Alt', CapsLock: 'CapsLock', Mouse1: 'ホイール押し', Mouse3: 'サイドボタン(戻る)', Mouse4: 'サイドボタン(進む)' })[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', '矢印');
+function realKey(c) { for (const a in ACTIONS) if (S.bind[a] === c) return a; const o = ACTIONS[c] ? c : PAIR[c]; return o && S.bind[o] ? '' : c; }
 function clearInput() { for (const k in keys) keys[k] = false; mouse.l = mouse.r = false; }
 function begin() {
   initAudio(); if (state !== 'pause') reset();
@@ -877,7 +914,7 @@ function pause() { if (state !== 'play') return; if (MP.on) { mpMenu(true); retu
 function gameOver() {
   state = 'over'; clearInput(); const rec = G.score > store.get('best', 0); if (rec) store.set('best', G.score);
   if (document.pointerLockElement) document.exitPointerLock();
-  setTimeout(() => { if (state === 'over') showMenu('ゲームオーバー', `ウェーブ ${G.wave}、撃墜 ${G.kills}、スコア ${G.score.toLocaleString()}${rec ? '(自己ベスト更新)' : ''}`, 'もう一度'); }, 900);
+  setTimeout(() => { if (state === 'over') showMenu('ゲームオーバー', `ウェーブ ${G.wave}、撃墜 ${G.kills}、スコア ${G.score.toLocaleString()}${rec ? '(自己ベスト更新)' : ''}${G.shots ? `、命中率 ${Math.round((G.hits || 0) / G.shots * 100)}%、ヘッドショット ${G.heads || 0}` : ''}`, 'もう一度'); }, 900);
   play('boom', .6);
 }
 function showBest() { const b = store.get('best', 0); $('best').textContent = b ? `自己ベスト ${b.toLocaleString()}` : ''; }
@@ -891,25 +928,31 @@ document.addEventListener('mousemove', e => {
   const z = tanHalf(camera.fov) / tanHalf(vfov()), k = degPerCount() * S.trim * Math.PI / 180 * (1 + (Math.min(1, z) * S.ads - 1) * G.zoom); pl.yaw -= e.movementX * k; pl.pitch = clamp(pl.pitch - e.movementY * k, -1.54, 1.54);
 });
 view.addEventListener('mousedown', e => {
+  if (e.button === 1 || e.button > 2) { e.preventDefault(); if (state === 'play' && !MP.menu) press('Mouse' + e.button, false); return; }
   if (state !== 'play') return; if (!document.pointerLockElement) lock();
-  if (e.button === 0) { mouse.l = true; G.trigger = true; } if (e.button === 2) mouse.r = true;
+  if (e.button === 0) { mouse.l = true; G.trigger = true; } if (e.button === 2) mouse.r = S.adsT ? !mouse.r : true;
 });
-addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
+addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2 && !S.adsT) mouse.r = false; if (e.button === 1 || e.button > 2) { e.preventDefault(); const k = realKey('Mouse' + e.button); if (k) keys[k] = false; } });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (state === 'play') selectWeapon((G.weapon + (e.deltaY > 0 ? 1 : 2)) % 3); }, { passive: true });
-const crouchKey = () => keys.KeyC || keys.ControlLeft || keys.ControlRight;
+const crouchKey = () => keys.KeyC || keys.ControlLeft || keys.ControlRight || (!G.zero && keys.stay); // stay: 切り替え式のしゃがみ
 addEventListener('beforeunload', e => { if (state === 'play' && !MP.menu) { e.preventDefault(); e.returnValue = ''; } }); // Ctrl+W で誤って閉じるのを防ぐ
 addEventListener('keydown', e => {
   if (state !== 'play' || MP.menu) return;
   if (e.code === 'Escape') { pause(); return; }
   if (e.code === 'Tab' && MP.on) { e.preventDefault(); $('board').hidden = false; mpBoard(); return; }
-  if (['Space', 'Tab'].includes(e.code) || e.ctrlKey) e.preventDefault(); // Ctrl を押しながらの操作でブラウザの機能を動かさない
-  if (e.repeat) { keys[e.code] = true; return; }
-  keys[e.code] = true;
-  if (e.code === 'Space') keys.jump = true; if (e.code === 'KeyC' || e.code.startsWith('Control')) keys.slide = true; if (e.code === 'KeyG') throwNade(); if (e.code === 'KeyF') callStrike(); if (e.code === 'KeyV') melee(); if (e.code.startsWith('Shift')) keys.dash = true; if (e.code === 'KeyR') reload();
-  if (/^Digit[123]$/.test(e.code)) selectWeapon(+e.code[5] - 1);
+  if (['Space', 'Tab', 'AltLeft', 'AltRight'].includes(e.code) || e.ctrlKey) e.preventDefault(); // Ctrl を押しながらの操作でブラウザの機能を動かさない
+  press(e.code, e.repeat);
 });
-addEventListener('keyup', e => { if (e.code === 'Tab' && !MP.over) $('board').hidden = true; keys[e.code] = false; });
+function press(code, repeat) {
+  const c = realKey(code); if (!c) return; if (repeat) { keys[c] = true; return; }
+  const shift = c.startsWith('Shift'); keys[c] = true;
+  if (c === 'KeyC' || c.startsWith('Control')) { keys.slide = true; if (S.crT) { keys.stay = !keys.stay && !G.sprint && !G.zero; } }
+  if (c === 'Space') { keys.jump = true; keys.stay = false; } if (shift) { keys.dash = true; keys.stay = false; if (S.adsT) mouse.r = false; }
+  if (c === 'KeyG') throwNade(); if (c === 'KeyF') callStrike(); if (c === 'KeyV') melee(); if (c === 'KeyR') reload();
+  if (/^Digit[123]$/.test(c)) selectWeapon(+c[5] - 1);
+}
+addEventListener('keyup', e => { if (e.code === 'Tab' && !MP.over) $('board').hidden = true; const k = realKey(e.code); if (k) keys[k] = false; });
 $('go').addEventListener('click', begin);
 document.addEventListener('click', e => { if (e.target.closest?.('button')) { initAudio(); SFX.ui(); } }, true);
 // ───────── 設定画面 ─────────
@@ -922,6 +965,10 @@ function applyGraphics() {
   rocks.forEach((m, i) => { m.visible = i < S.rocks; }); $('fps').hidden = !S.fps; resize();
 }
 function showSettings() {
+  for (const k of ['foe', 'ear', 'xcol', 'xsize']) if (document.activeElement !== $('s-' + k)) $('s-' + k).value = S[k]; for (const k of ['sview', 'xdot', 'dnum', 'adsT', 'crT']) $('s-' + k).checked = S[k];
+  for (const el of [$('cross'), $('s-xprev')]) { el.style.setProperty('--xc', S.xcol); el.style.setProperty('--xl', S.xsize + 'px'); el.classList.toggle('dot', S.xdot); }
+  $('k-list').innerHTML = Object.entries(ACTIONS).map(([k, n]) => `<div class="row"><span>${n}</span><button class="sub small" data-bind="${k}">${binding === k ? 'キーを押す' : keyName(S.bind[k] || k) + (k === 'KeyC' && !S.bind[k] ? ' / Ctrl' : '')}</button></div>`).join(''); $('k-reset').hidden = !Object.keys(S.bind).length;
+  for (const el of document.querySelectorAll('kbd[data-k]')) { const k = el.dataset.k, b = S.bind[k.replace(/2$/, '')]; el.hidden = k.endsWith('2') && !!b; if (b) el.textContent = keyName(b); else if (el.dataset.t) el.textContent = el.dataset.t; }
   const g = GAMES[S.game], c = cm360();
   $('s-game').value = S.game; $('s-vlabel').textContent = S.game === 'cm' ? '360° の距離(cm)' : 'そのゲームでの感度';
   for (const [id, v] of [['s-val', S.val], ['s-dpi', S.dpi], ['s-ads', S.ads], ['s-fov', S.fval], ['s-fovn', S.fval], ['s-vol', S.vol], ['s-scale', S.scale], ['s-shadow', S.shadow], ['s-aa', S.aa], ['s-rocks', S.rocks]]) if (document.activeElement !== $(id)) $(id).value = v;
@@ -933,6 +980,17 @@ function showSettings() {
   $('s-same').textContent = '同じ振り向き距離の感度:' + ['cod', 'apex', 'valorant', 'ow2'].filter(k => k !== S.game).map(k => `${GAMES[k].name.split(' /')[0]} は ${fmt(degPerCount() / GAMES[k].deg, 3)}`).join('、');
   $('s-trim').textContent = Math.abs(S.trim - 1) < .005 ? '補正なし' : `補正 ${fmt(S.trim * 100, 1)}%`; $('s-reset').hidden = S.trim === 1;
 }
+let binding = '', bindUp = 0; // 設定画面で押すのを待っているキー
+function setBind(code) {
+  const k = binding; binding = ''; bindUp = performance.now(); if (code && code !== 'Escape' && !/^(Tab|Meta.*|F\d+|Digit[123])$/.test(code)) {
+    const old = S.bind[k] || k, other = Object.keys(ACTIONS).find(a => a !== k && (S.bind[a] || a) === code); // すでに使っているキーなら入れ替える
+    const put = (a, c) => { if (a === c) delete S.bind[a]; else S.bind[a] = c; }; put(k, code); if (other) put(other, old);
+  } changed();
+}
+$('k-list').onclick = e => { const b = e.target.closest('[data-bind]'); if (!b || performance.now() - bindUp < 250) return; binding = b.dataset.bind; showSettings(); };
+addEventListener('keydown', e => { if (!binding) return; e.preventDefault(); e.stopImmediatePropagation(); setBind(e.code); }, true);
+addEventListener('mousedown', e => { if (!binding) return; if (e.button === 1 || e.button > 2) { e.preventDefault(); setBind('Mouse' + e.button); } else if (!e.target.closest?.('[data-bind]')) setBind(''); }, true);
+$('k-reset').onclick = () => { S.bind = {}; changed(); };
 function changed() { saveSettings(); showSettings(); }
 const num = (id, key, lo, hi) => { $(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (v >= lo && v <= hi) { S[key] = v; changed(); } }); $(id).addEventListener('blur', showSettings); };
 num('s-val', 'val', .001, 1000); num('s-dpi', 'dpi', 50, 64000); num('s-ads', 'ads', .1, 3);
@@ -945,7 +1003,19 @@ $('s-fgame').onchange = e => { // 今の見え方にいちばん近い、その�
 $('s-game').onchange = e => { // 今の振り向き距離を保ったまま、選んだタイトルの数値に直す
   const d = degPerCount(), k = e.target.value; S.game = k; S.val = +(k === 'cm' ? 360 * 2.54 / (S.dpi * d) : d / GAMES[k].deg).toFixed(3); changed();
 };
-$('s-vol').oninput = e => { S.vol = volume = +e.target.value; if (master) master.gain.value = volume; changed(); };
+$('s-vol').oninput = e => { S.vol = volume = +e.target.value; setVolume(); changed(); };
+$('s-foe').oninput = e => { S.foe = +e.target.value; setVolume(); changed(); };
+$('s-ear').onchange = e => { S.ear = e.target.value; setVolume(); changed(); };
+$('s-xcol').onchange = e => { S.xcol = e.target.value; changed(); }; $('s-xsize').oninput = e => { S.xsize = +e.target.value; changed(); };
+for (const k of ['sview', 'xdot', 'dnum', 'adsT', 'crT']) $('s-' + k).onchange = e => { S[k] = e.target.checked; mouse.r = keys.stay = false; changed(); };
+let tryT = 0;
+$('s-try').onclick = () => { // 足音をまわりに置いて、向きの聞こえ方を確かめる
+  initAudio(); clearInterval(tryT); let i = 0; const say = $('s-tryt'), step = () => {
+    if (i >= 16) { clearInterval(tryT); say.textContent = ''; return; } const q = i++ >> 1, a = q % 4 * Math.PI / 2; updateListener(); const m = camera.matrixWorld.elements, s = Math.sin(a), c = Math.cos(a), k = q > 3 ? 14 : 4;
+    const w = V(m[12] + (m[0] * s - m[8] * c) * k, m[13] + (m[1] * s - m[9] * c) * k, m[14] + (m[2] * s - m[10] * c) * k); say.textContent = `${q > 3 ? '遠く' : '近く'}の${['前', '右', '後ろ', '左'][q % 4]}`;
+    SOUND.play('foestep', { v: 1 / (1 + (k / 10) ** 1.5), pos: arr(w), side: [0, 1, 0, -1][q % 4], foe: true, cut: 20000 * Math.exp(-k / 45) * (q % 4 === 2 ? S.ear === 'sp' ? .28 : .55 : 1), jit: .05 });
+  }; step(); tryT = setInterval(step, 420);
+};
 $('s-vol').onchange = () => { initAudio(); SFX.shot[0](); }; // 音量を試し聞き
 $('s-preset').onchange = e => { S.preset = e.target.value; Object.assign(S, PRESETS[S.preset]); applyGraphics(); changed(); };
 for (const [id, key] of [['s-scale', 'scale'], ['s-shadow', 'shadow'], ['s-aa', 'aa'], ['s-rocks', 'rocks'], ['s-bloom', 'bloom']]) $(id).onchange = e => {
@@ -1003,13 +1073,13 @@ function mpMenu(open) {
   if (open) { clearInput(); if (document.pointerLockElement) document.exitPointerLock(); $('p-main').hidden = $('p-set').hidden = true; $('p-net').hidden = false; mpRoom(); } else { clearInput(); lock(); }
 }
 function mpDie(by, head) {
-  stopReload();  G.deadT = PVP.respawn; G.streak = 0; keys.jump = keys.slide = keys.dash = false; /* 押したままのキーは残し、復活後すぐ動けるようにする */ NET.send('die', { by, h: head, p: arr(pl.pos), v: arr(pl.vel) }); mpScore(NET.id, by, head);
+  stopReload();  G.deadT = PVP.respawn; G.streak = 0; keys.jump = keys.slide = keys.dash = keys.stay = false; if (S.adsT) mouse.r = false; /* 押したままのキーは残し、復活後すぐ動けるようにする */ NET.send('die', { by, h: head, p: arr(pl.pos), v: arr(pl.vel) }); mpScore(NET.id, by, head);
   $('dead').hidden = false; $('dead-by').textContent = by && by !== NET.id ? `${nameOf(by)} に倒された` : '力尽きた';
 }
 function mpScore(dead, by, head) {
   const a = MP.players.get(by), b = MP.players.get(dead); if (b) b.d++; if (a && by !== dead) { a.k++; if (MP.size && a.t >= 0) MP.score[a.t]++; }
   const li = document.createElement('div'); li.textContent = a && by !== dead ? `${a.name} ▶ ${b?.name ?? '?'}${head ? '(ヘッドショット)' : ''}` : `${b?.name ?? '?'} が脱落`; $('kills').prepend(li); while ($('kills').children.length > 5) $('kills').lastChild.remove(); setTimeout(() => li.remove(), 6000);
-  if (by === NET.id && by !== dead) { feed('+1', (head ? 'ヘッドショット ' : '') + esc(nameOf(dead))); SFX.kill(); $('hit').style.color = '#ff6a4d'; G.hitT = .2; if (++G.streak % PVP.streak === 0) { G.strike = 1; banner(`${G.streak} 連続撃破  F キーで軌道砲`); SFX.wave(); } }
+  if (by === NET.id && by !== dead) { feed('+1', (head ? 'ヘッドショット ' : '') + esc(nameOf(dead))); SFX.kill(); $('hit').style.color = '#ff6a4d'; G.hitT = .2; if (++G.streak % PVP.streak === 0) { G.strike = 1; banner(`${G.streak} 連続撃破  ${keyName(S.bind.KeyF || 'KeyF')} キーで軌道砲`); SFX.wave(); } }
   if (NET.host && a && (MP.size ? Math.max(...MP.score) : a.k) >= PVP.goal) mpFinish();
 }
 function mpFinish() { if (!NET.host || MP.over) return; mpSync(); NET.send('end', 0); mpEnd(); }
@@ -1111,7 +1181,7 @@ function botUpdate(b, dt) {
   // 狙う・撃つ
   const at = b.see && t ? bt2.set(t.p.x, t.p.y + 1.1, t.p.z) : bt2.set(b.goal.x, b.p.y + 1.55, b.goal.z); botEye(b, eye); const dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z, dist = Math.hypot(dx, dy, dz);
   let da = Math.atan2(-dx, -dz) - b.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); if (dist > .6) b.yaw += clamp(da, -L.turn * dt, L.turn * dt); b.pitch = Math.atan2(dy, Math.hypot(dx, dz) || 1);
-  if (b.mag <= 0) { b.mag = 30; b.next = time + WEAPONS[0].reload; b.burst = 0; }
+  if (b.mag <= 0) { b.mag = 30; b.next = time + WEAPONS[0].reload; b.burst = 0; NET.as(b.id, 'act', 1); }
   if (!(b.see && t) || b.seen < L.react || Math.abs(da) > .12 || time < b.next) return;
   if (b.burst <= 0) { b.burst = Math.ceil(rand(4, 11)); b.next = time + rand(.12, .45); return; }
   if (!canSee(eye, at)) { b.look = 0; return; }
@@ -1134,10 +1204,11 @@ Object.assign(NET.handlers, {
   start(d, f) { if (f === 1 && Number.isFinite(d?.el)) mpStart(d.el, d); },
   end(d, f) { if (f === 1 && MP.on) mpEnd(); },
   p(d, f) { if (!MP.on || !Array.isArray(d) || d.length !== 6 || !d.every(Number.isFinite) || !MP.players.has(f)) return; const e = mpAvatar(f), t = performance.now(), n = { t, p: V(d[0], d[1], d[2]), y: d[3], f: d[5] }, l = e.buf[e.buf.length - 1], al = !!(d[5] & 4); if (al !== e.alive || (l && l.p.distanceTo(n.p) > 9)) e.buf.length = 0; e.alive = al; e.buf.push(n); if (e.buf.length > 20) e.buf.shift(); },
-  shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; e.shotAt = time; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a); },
+  shot(d, f) { const e = enemies.find(q => q.net === f), w = WEAPONS[d?.w]; if (!e || !w || !Array.isArray(d.e)) return; e.shotAt = time; const a = e.m.localToWorld(V(.04, .05, .8)); for (const q of d.e.slice(0, 12)) { const b = vec(q); if (b) { beam(a, b, w.color); burst(b, w.color, 2, 4, .08, .3); } } flash(a, w.color, 14); SFX.foeShot(d.w, a, mate(f)); },
+  act(d, f) { const e = enemies.find(q => q.net === f); if (MP.on && e?.alive && d === 1) SFX.foeReload(e.m.position, mate(f) ? .2 : .55); },
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h); },
   die(d, f) { if (!MP.on) return; const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = enemyMesh('soldier'); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
-  rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[2].color).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p); },
+  rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(WEAPONS[2].color).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
   boom(d, f) { const p = vec(d?.p); if (!p || !MP.on) return; const i = rockets.findIndex(r => r.ghost === f); if (i >= 0) { scene.remove(rockets[i].m); rockets.splice(i, 1); } explode(p, 0x8dff7a, 1.9); },
   nade(d) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })); m.position.copy(p); scene.add(m); grens.push({ m, v, t: 1.1, ghost: true }); },
   well(d) { const p = vec(d?.p); if (p && MP.on) addWell(p, true); }, strike(d) { const p = vec(d?.p); if (p && MP.on) { addStrike(p, true); banner('軌道砲が来る'); } },
@@ -1199,6 +1270,7 @@ function frame(now) {
   if (state !== 'pause') effects(dt);
   if (state === 'menu') { menuT += dt * .06; camera.position.set(Math.sin(menuT) * 44, 15, Math.cos(menuT) * 44); camera.lookAt(-6, 6, -8); sky.position.copy(camera.position); }
   else if (state !== 'pause') { placeCamera(dt); hud(dt); }
+  if (ac) { if (state === 'play') updateListener(); updateHums(state === 'play' && !MP.over && !(MP.solo && MP.menu)); }
   composer.render();
 }
 requestAnimationFrame(frame);
@@ -1206,5 +1278,5 @@ requestAnimationFrame(frame);
   await Promise.race([Promise.all(['400 20px "WDXL Lubrifont JP N"', '500 20px "M PLUS 1"', '400 20px Oxanium', '700 20px Oxanium'].map(f => document.fonts.load(f, t).catch(() => 0))), new Promise(r => setTimeout(r, 4000))]); }
 $('go').disabled = false; $('go').textContent = '出撃する';
 // 動作確認用
-window.__fps = { SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
+window.__fps = { hums, heard, at, ears, press, realKey, updateHums, updateListener, dnums, damageEnemy, SFX, explode, reload, get ac() { return ac; }, get master() { return master; }, initAudio, fovToH, fovFromH, FOVS, vfov, get time() { return time; }, botUpdate, mpUpdate, dmStart, NET, MP, PVP, mpStart, mpFinish, mpSpawn, rockets, S, GAMES, applyGraphics, showSettings, degPerCount, cm360, camera, scene, sun, get G() { return G; }, get state() { return state; }, pl, keys, mouse, enemies, bolts, solids, setTeams, swapTeam, teamOf, mates, spawn, update, effects, placeCamera, hud, fire, startWave, selectWeapon, canSee, begin, wells, corpses, throwNade, callStrike, melee, hurt, renderer, render: () => composer.render() };
 })();

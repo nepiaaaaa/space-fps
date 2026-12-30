@@ -25,7 +25,19 @@ function M(b, { t = 0, g = 1, f = 1000, n = 6, tau = .04 }) { for (let i = 0; i 
 const click = (b, t, g, f = 2600, tau = .012) => { N(b, { t, d: .03, g, f0: f * 1.4, f1: f * .6, q: 1.2, tau: .004 }); M(b, { t, g: g * .35, f, tau }); T(b, { t, d: .05, g: g * .4, f0: 260, f1: 120, tau: .012 }); };
 function done(b, drive = 1, peak = .9) { let dc = 0, y = 0, m = 0; for (let i = 0; i < b.length; i++) { const v = Math.tanh(b[i] * drive); y = v - dc + .9985 * y; dc = v; b[i] = y; m = Math.max(m, Math.abs(y)); } const k = peak / (m || 1); for (let i = 0; i < b.length; i++) b[i] *= k; return b; }
 
+// つなぎ目のないくり返し音: 余分に作った終わりを始まりに重ねる
+function loop(sec, f) { const x = .3, b = buf(sec + x), n = b.length - Math.floor(x * R), m = b.length - n; f(b); done(b, 1, .8); const o = b.slice(0, n); for (let i = 0; i < m; i++) o[i] = b[i] * Math.sqrt(i / m) + b[n + i] * Math.sqrt(1 - i / m); return o; }
+const hum = (b, f, am, depth, h) => { const n = b.length; let p = 0, q = 0; for (let i = 0; i < n; i++) { p += f / R; q += am / R; let v = 0; for (let j = 0; j < h.length; j++) v += h[j] * Math.sin(TAU * p * (j + 1) + 1.2 * Math.sin(TAU * p * .5)); b[i] += v * (1 - depth + depth * (.5 + .5 * Math.sin(TAU * q))); } };
+const hiss = (b, g, f, q, am = 0) => { const c = buf(b.length / R); N(c, { d: b.length / R, g, f0: f, q, atk: .0001, tau: 1e6 }); for (let i = 0; i < b.length; i++) b[i] += c[i] * (am ? .5 + .5 * Math.sin(TAU * am * i / R) : 1); };
+
 const MAKE = {
+  // 敵の気配。方向が分かりやすいよう、耳が向きを聞き分けやすい高い成分を入れてある
+  foestep: [5, () => { const b = buf(.26), u = r2(.88, 1.14); T(b, { d: .1, g: .5, f0: 150 * u, f1: 80, tau: .018 }); N(b, { d: .05, g: 2.6, f0: 2600 * u, f1: 1100, q: .8, tau: .01 }); N(b, { d: .03, g: 1.5, m: 'hp', f0: 5200, tau: .006 }); M(b, { t: .003, g: .16, f: 1250 * u, n: 5, tau: .028 }); N(b, { t: r2(.05, .08), d: .06, g: .7, f0: 3400 * u, q: 1, tau: .012 }); return done(b, 1.2); }],
+  hdrone: [1, () => loop(1.2, b => { hum(b, 210, 25, .55, [.5, .35, .3, .2, .14, .1]); hiss(b, .5, 3600, 1.2, 25); })],
+  hchaser: [1, () => loop(1.2, b => { hum(b, 330, 15, .8, [.5, .3, .35, .2, .2]); hiss(b, .6, 4400, 1.4, 15); })],
+  hheavy: [1, () => loop(1.6, b => { hum(b, 75, 7.5, .5, [.8, .6, .4, .4, .25, .2, .15]); hiss(b, .6, 1900, .9, 7.5); })],
+  hboss: [1, () => loop(2, b => { hum(b, 50, 3, .5, [1, .7, .5, .4, .3, .25, .2]); hiss(b, .7, 1200, .8, 3); })],
+  jet: [1, () => loop(1.4, b => { hiss(b, 1, 1500, .6); hiss(b, .7, 4200, .9); })],
   rifle: [4, () => { const b = buf(.42), u = r2(.94, 1.06); N(b, { d: .012, g: 1.6, m: 'hp', f0: 3500, tau: .003 }); N(b, { d: .12, g: 3.4, f0: 3100 * u, f1: 800, q: .6, tau: .026 }); T(b, { d: .16, g: .95, f0: 230 * u, f1: 58, k: .022, tau: .038 }); T(b, { d: .07, g: .32, f0: 2300 * u, f1: 380, k: .016, tau: .018, fm: 1.51, fi: 2.2 }); N(b, { t: .004, d: .4, g: .42, m: 'lp', f0: 2200, f1: 260, tau: .085 }); M(b, { t: .028, g: .1, f: 1750 * u, tau: .02 }); return done(b, 1.5); }],
   shotgun: [3, () => { const b = buf(.95), u = r2(.95, 1.05); N(b, { d: .02, g: 1.8, m: 'hp', f0: 2400, tau: .005 }); N(b, { d: .24, g: 4.2, f0: 1900 * u, f1: 380, q: .5, tau: .055 }); T(b, { d: .4, g: 1.35, f0: 165 * u, f1: 38, k: .04, tau: .09 }); T(b, { d: .1, g: .3, f0: 1200, f1: 180, k: .02, tau: .025, fm: 1.41, fi: 3 }); N(b, { t: .006, d: .9, g: .75, m: 'lp', f0: 1500, f1: 130, tau: .19 }); return done(b, 1.9); }],
   pump: [2, () => { const b = buf(.36); N(b, { t: 0, d: .09, g: .35, f0: 1500, f1: 2600, q: 1.4, atk: .03, tau: .05 }); click(b, .07, 1, 1500, .016); N(b, { t: .15, d: .08, g: .35, f0: 2600, f1: 1400, q: 1.4, atk: .03, tau: .05 }); click(b, .22, 1.2, 1900, .02); return done(b); }],
@@ -67,21 +79,33 @@ function make(name) { const [n, f] = MAKE[name]; seed = [...name].reduce((a, c) 
 // 画面が固まらないよう、少しずつ作る
 const building = (async () => { for (const k in MAKE) { if (!data[k]) make(k); await new Promise(r => setTimeout(r)); } ready = true; })();
 
-let ac, dry, wet, bufs = {}; const last = {};
-function attach(ctx, out) { // 出力先につなぐ。wet は船内の響き
+let ac, dry, wet, foe, bufs = {}; const vol3 = p => p.map(v => Math.round(v * 2)).join(); const last = {};
+function attach(ctx, out, foeOut) { foe = foeOut || out; // 出力先につなぐ。wet は船内の響き
   ac = ctx; dry = ac.createGain(); dry.connect(out); wet = ac.createConvolver(); const g = ac.createGain(); g.gain.value = .22; wet.connect(g); g.connect(out);
   const n = Math.floor(ac.sampleRate * 1.3), ir = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < n; i++) { const x = i / n; y += (Math.random() * 2 - 1 - y) * (.55 - .45 * x); d[i] = y * Math.exp(-x * 6.5) * (i < 400 ? i / 400 : 1); } } wet.buffer = ir;
 }
-// o: { v: 音量, rate: 高さ, jit: 高さのばらつき, delay: 秒, pan: -1〜1, cut: こもり(Hz), rev: 響き }
+// 場所のある音の出口。音量は呼ぶ側で決め、ここでは向きだけを付ける。HRTF は耳の形による聞こえ方の違いで、前後や上下も表す
+// HRTF だけだと低い音の左右差が小さいので、side(-1 左〜1 右)で左右差を足す
+function spread(p, side) { if (SOUND.speaker) return [p, null]; const q = ac.createStereoPanner(); q.pan.value = side * .6; p.connect(q); return [q, q]; }
+function placed(pos) { const p = ac.createPanner(); p.panningModel = SOUND.speaker ? 'equalpower' : 'HRTF'; p.distanceModel = 'linear'; p.rolloffFactor = 0; move(p, pos); return p; }
+function move(p, pos) { p.positionX.value = pos[0]; p.positionY.value = pos[1]; p.positionZ.value = pos[2]; }
+const getBufs = name => { if (!data[name]) make(name); return bufs[name] ??= data[name].map(d => { const b = ac.createBuffer(1, d.length, R); b.copyToChannel(d, 0); return b; }); };
+// o: { v: 音量, rate: 高さ, jit: 高さのばらつき, delay: 秒, pos: [x,y,z] 場所, foe: 敵の音か, cut: こもり(Hz), rev: 響き }
 function play(name, o = {}) {
-  if (!ac || (o.v ?? 1) < .004) return null; if (!data[name]) make(name);
-  const t = ac.currentTime; if (!o.delay) { if (t - (last[name] ?? -1) < .018) return null; last[name] = t; }
-  const set = bufs[name] ??= data[name].map(d => { const b = ac.createBuffer(1, d.length, R); b.copyToChannel(d, 0); return b; });
-  const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = set[Math.floor(Math.random() * set.length)]; s.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.jit ?? .03)); g.gain.value = o.v ?? 1;
-  let e = s; if (o.cut && o.cut < 16000) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.cut; e.connect(f); e = f; } e.connect(g); e = g;
-  if (o.pan) { const p = ac.createStereoPanner(); p.pan.value = o.pan; e.connect(p); e = p; }
-  e.connect(dry); if (o.rev !== 0) { const w = ac.createGain(); w.gain.value = o.rev ?? 1; e.connect(w); w.connect(wet); }
+  if (!ac || (o.v ?? 1) < .004) return null;
+  const t = ac.currentTime, key = o.pos ? name + vol3(o.pos) : name; if (!o.delay) { if (t - (last[key] ?? -1) < .018) return null; if (o.pos && Object.keys(last).length > 400) for (const k in last) if (t - last[k] > 1) delete last[k]; last[key] = t; } // 別の場所の音は同時に鳴らす
+  const set = getBufs(name), s = ac.createBufferSource(), g = ac.createGain(); s.buffer = set[Math.floor(Math.random() * set.length)]; s.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (o.jit ?? .03)); g.gain.value = o.v ?? 1;
+  let e = s; if (o.cut && o.cut < 16000) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.cut; e.connect(f); e = f; } e.connect(g);
+  if (o.rev !== 0) { const w = ac.createGain(); w.gain.value = o.rev ?? 1; g.connect(w); w.connect(wet); }
+  e = g; if (o.pos) { const p = placed(o.pos); e.connect(p); e = spread(p, o.side || 0)[0]; } e.connect(o.foe ? foe : dry);
   s.start(t + (o.delay || 0)); return s;
 }
-globalThis.SOUND = { attach, play, make, data, names: Object.keys(MAKE), building, R, get ready() { return ready; } };
+// 鳴り続ける音(敵の駆動音など)。set で場所、音量、こもりを変え、stop で止める
+function keep(name, pos) {
+  if (!ac) return null; const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), p = placed(pos); s.buffer = getBufs(name)[0]; s.loop = true; s.playbackRate.value = .94 + Math.random() * .12; f.type = 'lowpass'; f.frequency.value = 16000; g.gain.value = 0;
+  s.connect(f); f.connect(g); g.connect(p); const [out, pan] = spread(p, 0); out.connect(foe); s.start(0, Math.random() * s.buffer.duration);
+  return { set(q, v, cut, side = 0) { move(p, q); const t = ac.currentTime; pan?.pan.setTargetAtTime(side * .6, t, .03); g.gain.setTargetAtTime(v, t, .07); f.frequency.setTargetAtTime(cut, t, .08); }, stop() { const t = ac.currentTime; g.gain.setTargetAtTime(0, t, .05); s.stop(t + .3); s.onended = () => { p.disconnect(); out.disconnect(); }; } };
+}
+function listen(p, f, u) { const l = ac?.listener; if (!l?.positionX) return; l.positionX.value = p[0]; l.positionY.value = p[1]; l.positionZ.value = p[2]; l.forwardX.value = f[0]; l.forwardY.value = f[1]; l.forwardZ.value = f[2]; l.upX.value = u[0]; l.upY.value = u[1]; l.upZ.value = u[2]; }
+globalThis.SOUND = { speaker: false, attach, play, keep, listen, make, data, names: Object.keys(MAKE), building, R, get ready() { return ready; } };
 })();
