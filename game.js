@@ -705,7 +705,7 @@ function movePlayer(dt) {
   }
   if (p.y < -28) { if (MP.on) hurt(999, null); else { p.copy(G.safe); v.set(0, 0, 0); hurt(30, null); banner('落下した'); } }
 }
-function selectWeapon(i) { if (i === G.weapon || !WEAPONS[i]) return; G.weapon = i; G.reload = 0; G.swap = .28; G.nextShot = Math.max(G.nextShot, time + .28); stopReload(); SFX.draw(); }
+function selectWeapon(i) { if (i === G.weapon || !WEAPONS[i]) return; G.weapon = i; if (S.adsT && blade()) mouse.r = false; G.reload = 0; G.swap = .28; G.nextShot = Math.max(G.nextShot, time + .28); stopReload(); SFX.draw(); }
 function reload() { const w = WEAPONS[G.weapon]; if (G.reload > 0 || G.ammo[G.weapon] === w.mag || G.res[G.weapon] <= 0) return; G.reload = w.reload; SFX.reload(G.weapon, w.reload); if (MP.on) NET.send('act', 1); }
 function fire() {
   const i = G.weapon, w = WEAPONS[i]; if (w.blade) return slash();
@@ -815,7 +815,7 @@ function slashUpdate(dt) {
 function melee() {
   if (blade()) return slash();
   if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.9;
-  for (const e of enemies) { v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && v1.normalize().dot(d) > .55 && canSee(o, e.m.position)) { bd = l; best = e; } }
+  for (const e of enemies) { if (e.net && (!e.alive || mate(e.net))) continue; v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && v1.normalize().dot(d) > .55 && canSee(o, e.m.position)) { bd = l; best = e; } }
   if (best) { G.safeT = 0; pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
 }
 const hp0 = V();
@@ -1007,7 +1007,7 @@ document.addEventListener('mousemove', e => {
 view.addEventListener('mousedown', e => {
   if (e.button === 1 || e.button > 2) { e.preventDefault(); if (state === 'play' && !MP.menu) press('Mouse' + e.button, false); return; }
   if (state !== 'play') return; if (!document.pointerLockElement) lock();
-  if (e.button === 0) { mouse.l = true; G.trigger = true; } if (e.button === 2) mouse.r = S.adsT ? !mouse.r : true;
+  if (e.button === 0) { mouse.l = true; G.trigger = true; } if (e.button === 2) mouse.r = S.adsT ? !mouse.r && !blade() : true;
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2 && !S.adsT) mouse.r = false; if (e.button === 1 || e.button > 2) { e.preventDefault(); const k = realKey('Mouse' + e.button); if (k) keys[k] = false; } });
 addEventListener('contextmenu', e => e.preventDefault());
