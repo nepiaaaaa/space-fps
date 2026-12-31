@@ -4,7 +4,7 @@
 // i:本人 → 持ち物、装備、XP / o:注文番号 → 注文 / y:支払い番号 → 注文番号。IP アドレスは記録しない。
 import './items.js';
 const F = globalThis.FPSItems;
-export const RULES = [ // 0 全員敵、1 1v1、2 2v2、3 3v3。rated: レート戦(CPU なし)
+export const RULES = [ // 0 FFA、1 1v1、2 2v2、3 3v3。rated: レート戦(CPU なし)
   { size: 0, need: 8, goal: 20, mins: 8, rated: true }, { size: 1, need: 2, goal: 10, mins: 5, rated: true },
   { size: 2, need: 4, goal: 20, mins: 8, rated: false }, { size: 3, need: 6, goal: 30, mins: 10, rated: false },
 ];
@@ -22,13 +22,13 @@ export function pick(mode, wait, now) {
     let best = null, bd = Infinity; for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const d = Math.abs(l[i].r - l[j].r); if (d < bd && d <= reach(now - l[i].t)) { bd = d; best = [l[i], l[j]]; } }
     if (!best) return out; take(best);
   }
-  for (const a of [...l]) { // 全員敵: 長く待っている人を中心に、レートが近い順に集める
+  for (const a of [...l]) { // FFA: 長く待っている人を中心に、レートが近い順に集める
     if (!l.includes(a)) continue; const w = now - a.t, g = l.filter(x => Math.abs(x.r - a.r) <= reach(w)).sort((x, y) => Math.abs(x.r - a.r) - Math.abs(y.r - a.r)).slice(0, R.need);
     if (g.length >= R.need || (g.length >= 3 && w >= 15000) || (g.length >= 2 && w >= 30000)) take(g);
   }
   return out;
 }
-// 順位からレートの増減を出す。全員敵は、ほかの全員と1対1をしたものとして平均する。res: [{ r, g, s }](s: 撃破数、途中で抜けた人は -1)
+// 順位からレートの増減を出す。FFAは、ほかの全員と1対1をしたものとして平均する。res: [{ r, g, s }](s: 撃破数、途中で抜けた人は -1)
 export const elo = res => res.map((a, i) => {
   let d = 0; res.forEach((b, j) => { if (i !== j) d += (a.s > b.s ? 1 : a.s < b.s ? 0 : .5) - 1 / (1 + 10 ** ((b.r - a.r) / 400)); });
   return Math.max(100, Math.round(a.r + (a.g < 10 ? 40 : 24) * d / Math.max(1, res.length - 1)));

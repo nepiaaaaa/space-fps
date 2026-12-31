@@ -1311,7 +1311,7 @@ function mpUpdate(dt) {
 let roomLock = false; // 新しい入室を止めているか
 function mpRoom() { // 部屋の画面
   const M = MP.match, inR = NET.open || MP.solo, find = !inR && FIND.mode >= 0, play = MP.on && !MP.over, md = +$('d-mode').value, tm = inR ? MP.size : md; $('n-in').hidden = $('n-back').hidden = inR; $('n-room').hidden = !inR; $('n-opts').hidden = $('d-modes').hidden = inR && (!NET.host || play); $('n-share').hidden = MP.solo || !!M; $('n-leave').textContent = MP.solo ? 'やめる' : '部屋を出る';
-  for (const b of document.querySelectorAll('#d-modes button')) b.setAttribute('aria-pressed', +b.value === md); $('d-brow').hidden = md > 0; $('d-info').textContent = md ? `${md}人対${md}人のチーム戦です。チームの合計撃破数で競います。${md > 1 ? '空いた枠にはCPUが入り、味方の弾は当たりません。' : '「相手を探す」はレート戦で、CPUは入りません。'}` : 'デスマッチ(個人戦)です。自分以外は全員敵で、先に決めた人数を倒した人が勝ちます。最大8人まで遊べます。'; $('d-info').hidden = $('d-modes').hidden;
+  for (const b of document.querySelectorAll('#d-modes button')) b.setAttribute('aria-pressed', +b.value === md); $('d-brow').hidden = md > 0; $('d-info').textContent = md ? `${md}人対${md}人のチーム戦です。チームの合計撃破数で競います。${md > 1 ? '空いた枠にはCPUが入り、味方の弾は当たりません。' : '「相手を探す」はレート戦で、CPUは入りません。'}` : 'FFA(個人戦)です。自分以外は全員が敵で、先に決めた人数を倒した人が勝ちます。最大8人まで遊べます。'; $('d-info').hidden = $('d-modes').hidden;
   $('n-find').hidden = !find; if (find) { for (const k of ['n-in', 'n-back', 'n-opts', 'd-modes', 'd-info']) $(k).hidden = true; drawFind(); return; } if (M) $('n-opts').hidden = $('d-modes').hidden = $('d-info').hidden = true;
   for (const b of document.querySelectorAll('#d-modes button')) { const i = +b.value, c = FIND.n, t = c ? `待ち ${c.w[i]}人・対戦中 ${c.p[i]}人` : ''; b.innerHTML = `${MNAME[i]}<small>${inR ? '' : t}</small>`; }
   if (!inR) $('q-info').innerHTML = `オンラインの相手と遊ぶ${md < 2 && FIND.me ? ` <b>レート ${FIND.me.r[md] | 0}</b>(${FIND.me.g[md] | 0}戦)` : md < 2 ? '(レート戦)' : '(1人で入れます)'}`;
@@ -1471,7 +1471,7 @@ function solo() { myName = cleanName($('n-name').value); try { localStorage.setI
 $('n-lock').onclick = () => { roomLock = !roomLock; NET.send('lock', roomLock ? 1 : 0); mpRoom(); };
 $('n-leave').onclick = () => { mpQuit(); NET.lobby.open(); };
 // 相手さがし(マッチ)。待っている人数とレートは、対戦の画面を開いている間だけ受け取る
-const FIND = { mode: -1, at: 0, n: null, me: null }, MNAME = ['全員敵', '1v1', '2v2', '3v3'], NEED = [8, 2, 4, 6];
+const FIND = { mode: -1, at: 0, n: null, me: null }, MNAME = ['FFA', '1v1', '2v2', '3v3'], NEED = [8, 2, 4, 6];
 function findMatch(mode) { myName = cleanName($('n-name').value || myName); try { localStorage.setItem('spacefps.name', myName); } catch {} initAudio(); FIND.mode = mode; FIND.at = performance.now(); $('n-msg').textContent = ''; NET.lobby.join(mode); mpRoom(); }
 function stopFind() { FIND.mode = -1; NET.lobby.cancel(); mpRoom(); }
 $('q-go').onclick = () => findMatch(+$('d-mode').value); $('q-stop').onclick = stopFind;
