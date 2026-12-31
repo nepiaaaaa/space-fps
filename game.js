@@ -522,6 +522,8 @@ function startWave() {
   banner(n % 5 === 0 ? `ウェーブ ${n} 大型機が接近中` : `ウェーブ ${n}`); SFX.wave();
 }
 const v1 = V(), v2 = V(), v3 = V();
+// 何度も出し入れするものの形。毎回作ると、長く遊ぶほどメモリーにたまる
+const GEO = { rocket: new THREE.SphereGeometry(.2, 14, 10), nade: new THREE.IcosahedronGeometry(.14, 1), grav: new THREE.OctahedronGeometry(.36), ammo: new THREE.BoxGeometry(.46, .46, .46), well: new THREE.SphereGeometry(.55, 24, 18), rings: [0, 1, 2].map(k => new THREE.RingGeometry(.62 + k * .3, .7 + k * .36, 48)), strike: new THREE.CylinderGeometry(3.2, 3.2, 160, 32, 1, true) };
 // 箱型の体を動かす。横にぶつかったら true を返す
 function moveBody(p, v, hw, h, dt) {
   const hits = b => p.x + hw > b.min.x && p.x - hw < b.max.x && p.z + hw > b.min.z && p.z - hw < b.max.z && p.y + h > b.min.y && p.y < b.max.y;
@@ -655,7 +657,7 @@ function kill(e, scored, label = '', bonus = 0) {
   if (e.type === 'boss') { item('grav', p); item('ammo', p.clone().add(V(2, 0, 0))); } else if (r < .13) item('grav', p); else if (r < .25 || e.type === 'heavy') item('ammo', p);
 }
 function item(kind, p) {
-  const m = new THREE.Mesh(kind === 'grav' ? new THREE.OctahedronGeometry(.36) : new THREE.BoxGeometry(.46, .46, .46),
+  const m = new THREE.Mesh(GEO[kind],
     new THREE.MeshBasicMaterial({ color: kind === 'grav' ? new THREE.Color(1.3, .6, 2.6) : new THREE.Color(.7, 2, .6) }));
   const x = clamp(p.x, -30, 30), z = clamp(p.z, -30, 30), o = V(x, 28, z), y = 28 - rayBoxes(o, V(0, -1, 0), 40);
   m.position.set(x, Math.max(y, 0) + .7, z); scene.add(m); items.push({ m, kind, t: 25 });
@@ -752,7 +754,7 @@ function fire() {
   camera.updateMatrixWorld(); const o = camera.getWorldPosition(V()), mz = muzzle.getWorldPosition(V()), base = camera.getWorldDirection(V());
   flash(mz, w.color, 2.5); G.safeT = 0; const ends = [];
   if (!w.pellets) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(wcol(NET.id, i)).multiplyScalar(2.4) }));
+    const m = new THREE.Mesh(GEO.rocket, new THREE.MeshBasicMaterial({ color: new THREE.Color(wcol(NET.id, i)).multiplyScalar(2.4) }));
     m.position.copy(o).addScaledVector(base, .6); scene.add(m); rockets.push({ m, v: base.multiplyScalar(42), t: 4, dmg: w.dmg * pv(2) }); if (MP.on) NET.send('rocket', { p: arr(m.position), v: arr(rockets[rockets.length - 1].v) }); return;
   }
   const total = new Map(), heads = new Set();
@@ -791,16 +793,16 @@ function updateGravity(dt) {
 const wellMat = new THREE.MeshBasicMaterial({ color: 0x000000 }), wellRing = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 function throwNade() {
   if (G.deadT > 0 || MP.over) return; if (G.nades <= 0) { SFX.empty(); return; } G.nades--; G.safeT = 0; SFX.swing();
-  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })), d = camera.getWorldDirection(V());
+  const m = new THREE.Mesh(GEO.nade, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })), d = camera.getWorldDirection(V());
   m.position.copy(camera.position).addScaledVector(d, .5); scene.add(m); grens.push({ m, v: d.multiplyScalar(24).addScaledVector(pl.vel, .5), t: 1.1 }); const g = grens[grens.length - 1]; if (MP.on) NET.send('nade', { p: arr(m.position), v: arr(g.v) });
 }
 function addWell(p, ghost) {
-  const m = new THREE.Group(); m.add(new THREE.Mesh(new THREE.SphereGeometry(.55, 24, 18), wellMat));
-  for (let k = 0; k < 3; k++) { const r = new THREE.Mesh(new THREE.RingGeometry(.62 + k * .3, .7 + k * .36, 48), wellRing); r.rotation.set(1.2 + k * .25, k * .4, 0); m.add(r); }
+  const m = new THREE.Group(); m.add(new THREE.Mesh(GEO.well, wellMat));
+  for (let k = 0; k < 3; k++) { const r = new THREE.Mesh(GEO.rings[k], wellRing); r.rotation.set(1.2 + k * .25, k * .4, 0); m.add(r); }
   m.position.copy(p); scene.add(m); wells.push({ m, t: 3.2, ghost }); SFX.well(p);
 }
 function addStrike(p, ghost) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 160, 32, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.9, .9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(GEO.strike, new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.9, .9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   m.position.copy(p); m.position.y += 80; m.scale.set(.05, 1, .05); scene.add(m); strikes.push({ m, p, t: .9, ghost }); SFX.alarm(p);
 }
 function updateGadgets(dt) {
@@ -1210,11 +1212,11 @@ const nameOf = id => MP.players.get(id)?.name ?? '?';
 let myName = ''; const wcol = (id, i) => SK.glow(id, i, WEAPONS[i].color); try { myName = localStorage.getItem('spacefps.name') || ''; } catch {}
 const blinkOn = () => time * 5 % 1 < .55; // 復活直後の無敵の点滅(1秒に5回)
 const foeSteel = new THREE.MeshStandardMaterial({ color: 0x4a4f58, metalness: .8, roughness: .35 }), foeBlade = (() => { const h = new THREE.Shape([...EDGE.map(([y, z]) => [z, y]), [-.0165, .705], [.0205, .625], [.026, .13]].map(p => new THREE.Vector2(...p))); return new THREE.ExtrudeGeometry(h, { depth: .009, bevelEnabled: false }).translate(0, 0, -.0045).rotateY(-Math.PI / 2).scale(1.5, 1.5, 1.5); })();
-const foeEdge = strip([...EDGE.map(([y, z]) => [[0, y, z], [0, y, z - .05]])]);
+const foeEdges = {}, foeEdge = strip([...EDGE.map(([y, z]) => [[0, y, z], [0, y, z - .05]])]);
 const tintSuit = (m, color, glow) => m.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) { o.material = o.material.clone(); o.material.color.set(0xffffff).lerp(new THREE.Color(color), .85).multiplyScalar(.7); o.material.emissive.set(color); o.material.emissiveIntensity = glow; } }); // 白い服を人ごと・チームごとの色に染める。日陰でも見えるよう、わずかに光らせる
 function foeSword(sw, id) { // ほかの人が手に持つブレード
   sw.clear(); const x = SK.sil(id), E = x ? x.x.e : EDGE, c = window.FPSItems.by[id]?.c ?? WEAPONS[3].color; if (x) for (const g of x.geo) sw.add(new THREE.Mesh(g, foeSteel)); else sw.add(new THREE.Mesh(foeBlade, foeSteel));
-  const s = x ? strip(E.map(([y, z]) => [[0, y, z], [0, y, z - .05]]), c) : foeEdge; for (const r of [0, Math.PI / 2]) { const q = new THREE.Mesh(s, addMat({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })); q.rotation.y = r; q.scale.set(1.5, 1.5, r ? .7 : 1.5); sw.add(q); }
+  const s = x ? foeEdges[id] ||= strip(E.map(([y, z]) => [[0, y, z], [0, y, z - .05]]), c) : foeEdge; for (const r of [0, Math.PI / 2]) { const q = new THREE.Mesh(s, addMat({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) })); q.rotation.y = r; q.scale.set(1.5, 1.5, r ? .7 : 1.5); sw.add(q); }
 }
 function body4(id, color, glow) { const s = SK.eq(id).s, src = SK.model(s), m = enemyMesh('soldier', src); m.userData.skin = src ? s : 's00'; m.userData.want = s; if (src && s !== 's00') { SK.dress(m, color, glow); m.userData.eye.color.set(color).multiplyScalar(2.4); } else tintSuit(m, color, glow); return m; } // スキンを着た体
 function redress(e) { // スキンが届いた、変わった。体だけ取り替える
@@ -1402,10 +1404,10 @@ Object.assign(NET.handlers, {
   hit(d, f) { if (MP.on && !mate(f) && Number.isFinite(d?.d) && d.d > 0) hurt(d.d, enemies.find(e => e.net === f)?.m.position.clone(), f, !!d.h, NET.open ? d.hp : undefined); },
   caught(d) { if (!MP.players.has(d)) return; const li = document.createElement('div'); li.textContent = `${nameOf(d)} を不正の疑いで外しました`; $('kills').prepend(li); setTimeout(() => li.remove(), 9000); },
   fix(d) { const p = vec(d); if (p && MP.on && !(G.deadT > 0)) { pl.pos.copy(p); pl.vel.multiplyScalar(.3); } }, // サーバーが認めた場所へ戻る
-  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = body4(f, e.T.color, .05); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); { const x = d?.by !== f && SK.fxOf(d?.by | 0, d?.w ?? -1); if (x) fxKill(x, corpses[corpses.length - 1]); } e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
-  rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.SphereGeometry(.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(wcol(f, 2)).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
+  die(d, f) { if (!MP.on) return; if (f === NET.id) { if (!(G.deadT > 0) && !MP.over) mpDie(d?.by | 0, !!d?.h); return; } const bot = NET.host && NET.open && MP.bots.find(b => b.id === f); if (bot) { bot.hp = 0; bot.deadT = PVP.respawn; } const e = enemies.find(q => q.net === f), v = vec(d?.v); if (e) { e.alive = false; e.buf.length = 0; const c = body4(f, e.T.color, .05); c.position.copy(e.m.position); c.quaternion.copy(e.m.quaternion); c.userData.eye.color.set(0x181818); scene.add(c); corpses.push({ m: c, v: (v || V()).setY((v?.y || 0) + 2.5), spin: V().randomDirection().multiplyScalar(4), t: 3.5 }); burst(e.m.position, e.T.color, 16, 6, .13, .7); { const x = d?.by === NET.id && SK.fxOf(NET.id, d?.w ?? -1); /* 演出は倒した本人の画面だけに出す */ if (x) fxKill(x, corpses[corpses.length - 1]); } e.m.visible = false; SFX.down(e.m.position); } mpScore(f, d?.by | 0, !!d?.h); },
+  rocket(d, f) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(GEO.rocket, new THREE.MeshBasicMaterial({ color: new THREE.Color(wcol(f, 2)).multiplyScalar(2.4) })); m.position.copy(p); scene.add(m); rockets.push({ m, v, t: 4, dmg: 0, ghost: f }); SFX.foeShot(2, p, mate(f)); },
   boom(d, f) { const p = vec(d?.p); if (!p || !MP.on) return; const i = rockets.findIndex(r => r.ghost === f); if (i >= 0) { scene.remove(rockets[i].m); rockets.splice(i, 1); } explode(p, 0x8dff7a, 1.9); },
-  nade(d) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.14, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })); m.position.copy(p); scene.add(m); grens.push({ m, v, t: 1.1, ghost: true }); },
+  nade(d) { const p = vec(d?.p), v = vec(d?.v); if (!p || !v || !MP.on) return; const m = new THREE.Mesh(GEO.nade, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .6, 2.8) })); m.position.copy(p); scene.add(m); grens.push({ m, v, t: 1.1, ghost: true }); },
   well(d) { const p = vec(d?.p); if (p && MP.on) addWell(p, true); }, strike(d) { const p = vec(d?.p); if (p && MP.on) { addStrike(p, true); banner('軌道砲が来る'); } },
 });
 // 部屋の主が替わった。自分が選ばれたら、CPU を今いる場所から引き継ぐ
