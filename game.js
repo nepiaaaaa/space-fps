@@ -1,22 +1,27 @@
 'use strict';
-// 宇宙FPS 試作版。index.html をダブルクリックすると動く。
+// 宇宙FPS BETA。index.html をダブルクリックすると動く。
 // Three.js は CDN から読み込むため、起動時にインターネット接続が必要。
 (async () => {
 const $ = id => document.getElementById(id);
 // ───────── フルスクリーン ─────────
 // 全画面のときだけ遊べる。ブラウザの決まりで、切り替えには必ず1回押してもらう
 const root = document.documentElement, canFs = !!(document.fullscreenEnabled && root.requestFullscreen);
-let fsSkip = !canFs, fsLost = () => {}; // fsSkip: 全画面にできない環境では、そのまま遊べるようにする
+let fsSkip = !canFs, fsHold = false, fsPop = false, fsLost = () => {}; // fsSkip: 全画面にできない環境では、そのまま遊べるようにする
 const isFull = () => !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches; // F11 も含む
 function fsCheck() {
-  const need = !fsSkip && !isFull(); if ($('fsgate').hidden === !need) return;
+  if (isFull()) fsHold = false; const need = !fsSkip && !fsHold && !isFull(); if ($('fsgate').hidden === !need) return;
   $('fsgate').hidden = !need; $('menu').inert = need; if (need) { fsLost(); $('fs-yes').focus(); } else $('go').focus();
 }
-$('fs-yes').onclick = async () => {
-  try { await root.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { console.warn(e); $('fs-msg').textContent = 'フルスクリーンに切り替えられませんでした。F11 キーを押してみてください。'; $('fs-no').hidden = false; return; }
+const goFull = async () => {
+  try { await root.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { console.warn(e); $('fs-msg').textContent = 'フルスクリーンに切り替えられませんでした。F11 キーを押してみてください。'; $('fs-no').hidden = false; fsHold = false; fsCheck(); return; }
   try { await navigator.keyboard?.lock?.(['Escape', 'KeyW', 'KeyN', 'KeyT']); } catch {} // Esc は一時停止に使い(長押しで解除)、Ctrl+W などでタブが閉じないようにする
   fsCheck();
 };
+$('fs-yes').onclick = goFull;
+// ログインや購入の小窓を開くと、ブラウザが全画面を解除する。そのときは確認の画面に戻さず、次にボタンを押したときに全画面へ戻す
+addEventListener('fps-popup', () => { fsHold = fsPop = true; });
+document.addEventListener('click', e => { if (fsPop) { fsPop = false; return; } if (fsHold && !isFull() && e.target.closest?.('button')) goFull(); });
+try { if (sessionStorage.getItem('fps-back')) { sessionStorage.removeItem('fps-back'); fsHold = true; } } catch {} // 小窓を開けず、同じ画面でログインして戻ったとき
 $('fs-no').onclick = () => { fsSkip = true; fsCheck(); };
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); fsCheck(); });
 addEventListener('resize', fsCheck); matchMedia('(display-mode: fullscreen)').addEventListener('change', fsCheck);
