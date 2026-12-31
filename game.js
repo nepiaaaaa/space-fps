@@ -1487,18 +1487,20 @@ setInterval(() => { // 全員そろうか8秒たったら、自動で始める
   if (NET.host && (humans() >= m.n || w > 8000)) { if (!m.rated || humans() > 1) { dmStart(); return; } }
   if (w > (NET.host ? 9000 : 16000)) { mpQuit(); findMatch(m.mode); $('n-msg').textContent = '相手がつながらなかったため、もう一度探しています。'; }
 }, 300);
-// ログイン: 対戦画面の名前の下に出す。各社の設定が済んでいるときだけ
-const LOGIN = { google: 'Google', discord: 'Discord', apple: 'Apple' }; let eraseAt = -9e9;
+// ログイン: 最初の画面と、対戦画面の名前の下に出す。各社の設定が済んでいるときだけ
+const LOGIN = { google: 'Google', discord: 'Discord', apple: 'Apple' }; let eraseAt = -9e9, loginMsg = '';
 function drawLogin() {
   const A = NET.auth, by = (A.me.by || []).filter(p => LOGIN[p]), box = $('a-btns'); $('a-row').hidden = !A.list.length; box.textContent = '';
   $('a-info').textContent = A.me.on ? `ログイン中(${by.map(p => LOGIN[p]).join('、')})` : 'ログイン(レートと名前を引き継げます)';
-  const add = (t, f, sub) => { const b = document.createElement('button'); b.textContent = t; if (sub) b.className = 'sub'; b.onclick = f; box.append(b); };
-  for (const p of A.list) if (LOGIN[p] && !by.includes(p)) add(A.me.on ? `${LOGIN[p]}も追加` : LOGIN[p], () => A.login(p), A.me.on);
+  const add = (t, f, sub, to = box) => { const b = document.createElement('button'); b.textContent = t; if (sub) b.className = 'sub'; b.onclick = f; to.append(b); };
+  { const m = $('m-btns'); $('m-login').hidden = !A.list.length; m.textContent = ''; $('m-info').textContent = loginMsg || (A.me.on ? `${by.map(p => LOGIN[p]).join('、')}でログイン中` : 'レートやスキンを、ほかのPCでも使えます'); if (A.me.on) add('ログアウト', () => A.end('logout'), true, m); else for (const p of A.list) if (LOGIN[p]) add(`${LOGIN[p]}でログイン`, () => A.login(p), false, m); }
+  for (const p of A.list) if (LOGIN[p] && !by.includes(p)) add(A.me.on ? `${LOGIN[p]}も追加` : `${LOGIN[p]}でログイン`, () => A.login(p), A.me.on);
   if (A.me.on) { add('ログアウト', () => A.end('logout'), true); const sure = performance.now() - eraseAt < 6000; add(sure ? '本当に削除する' : '削除', () => { if (performance.now() - eraseAt < 6000) { eraseAt = -9e9; A.end('erase'); } else { eraseAt = performance.now(); $('n-msg').textContent = 'アカウントを削除すると、レートと、購入したスキンも消えて元に戻せません。続けるなら「本当に削除する」を押してください。'; drawLogin(); setTimeout(drawLogin, 6100); } }, true); }
 }
 NET.onxp = d => { if (!d || !MP.on) return; const I = window.FPSItems, a = I.tier(d.from), b = I.tier(d.to); setTimeout(() => { feed(`+${d.add | 0} XP`, d.full ? '今日の上限に達しました' : b > a ? `バトルパス ${b}段` : 'バトルパス'); $('n-msg').textContent = `バトルパス +${d.add | 0} XP${b > a ? `  ${b}段になりました` : ''}${d.full ? '(今日の上限に達しました)' : ''}`; }, 900); setTimeout(() => { for (const id of d.won || []) feed(I.by[id].name, 'スキンを獲得'); if (d.gift) feed('有料パスを獲得', 'リリース記念'); const w = [...(d.won || []).map(id => `${I.SLOTS[I.by[id].slot]}「${I.by[id].name}」`), ...(d.gift ? ['リリース記念の有料パス'] : [])]; if (w.length) $('n-msg').textContent += `  ${w.join('、')}を手に入れました`; }, 1000); SK.load(); };
 SK.load().then(() => SK.want());
-NET.auth.onchange = (msg, fresh) => { if (fresh || !NET.auth.me.on) SK.load(); if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); };
+NET.auth.onchange = (msg, fresh) => { if (fresh || !NET.auth.me.on) SK.load(); loginMsg = NET.auth.me.on ? '' : msg; if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); };
+NET.auth.load();
 $('n-name').addEventListener('change', () => { if (NET.auth.me.on) NET.auth.load(cleanName($('n-name').value)); });
 function drawFind() {
   const m = FIND.mode, s = Math.floor((performance.now() - FIND.at) / 1000), n = FIND.n ? Math.max(1, FIND.n.w[m]) : 0; $('q-title').textContent = `${MNAME[m]} の相手を探しています  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

@@ -160,7 +160,7 @@ kbd{border-radius:0;border-color:#53e6ff80;color:var(--c2);font-size:15px}
 #n-find{text-align:center;padding:26px 0}#q-title{font-size:22px}#q-count{font-size:22px;margin:10px 0}#q-count b{font-size:58px;color:var(--c)}#q-info b{color:var(--c)}
 #n-rate{font-size:22px}#n-rate b{color:var(--c)}
 #wait{position:absolute;top:64px;left:50%;transform:translateX(-50%);padding:5px 16px;font-size:18px;color:#ffc27a;background:#04101acc;white-space:nowrap}
-#a-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}#p-net #a-btns button{padding:9px 16px}.hint a{color:var(--c)}
+#m-login{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;margin:10px 0 16px;padding:12px 16px;background:#53e6ff12;border-left:3px solid var(--c);font-family:var(--tx);font-weight:500;font-size:16px}#m-btns{display:flex;flex-wrap:wrap;gap:8px}#m-btns button{font-family:var(--tx);font-size:16px;padding:9px 18px}#a-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}#p-net #a-btns button{padding:9px 16px}.hint a{color:var(--c)}
 
 /* 着せ替えとバトルパス */
 #menu.sk{background:none;overflow:hidden}#p-skin{position:fixed;inset:0;width:auto;padding:0;display:flex;background:none;box-shadow:none;clip-path:none}#k-left{width:min(660px,56%);padding:26px 26px 18px;background:#050e18e8;display:flex;flex-direction:column;border-right:1px solid #53e6ff40}#k-left h2{margin-bottom:12px}#k-left>button{align-self:flex-start}
