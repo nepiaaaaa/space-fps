@@ -43,10 +43,10 @@ export async function auth(req, raw, u, lobby) { // lobby(op, 中身): レート
     if (!q.get('code')) return done('ログインをやめました。', '', pop);
     try {
       const b = new URLSearchParams({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: back(p), client_id: P[p].id(env), client_secret: await P[p].secret(env) }); if (P[p].pkce) b.set('code_verifier', c.ver);
-      const r = await fetch(P[p].token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: b.toString() }); if (!r.ok) throw new Error('token ' + r.status);
+      const r = await fetch(P[p].token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: b.toString() }); if (!r.ok) { const w = await r.json().catch(() => ({})); throw new Error(`token ${r.status} ${/^[a-z_]{1,40}$/.test(w.error) ? w.error : ''}`.trim()); }
       const sub = await P[p].sub(await r.json(), env); if (typeof sub !== 'string' || !sub || sub.length > 255) throw new Error('sub');
       const d = await lobby('login', { p, sub, key: c.key }); if (!KEY.test(d.key)) throw new Error('login'); return done('ログインしました。', d.key, pop);
-    } catch (e) { console.log('login', p, String(e.message).slice(0, 60)); return done('ログインできませんでした。少し待ってから、もう一度試してください。', '', pop); }
+    } catch (e) { const w = String(e.message).slice(0, 60); console.log('login', p, w); return done(`ログインできませんでした。少し待ってから、もう一度試してください。<br><small>理由: ${/^(token \d+( [a-z_]+)?|id_token|sub|login)$/.test(w) ? w : 'other'}</small>`, '', false); /* 失敗のときは窓を閉じず、理由を見せる */ }
   }
   if (req.method !== 'POST' || req.headers.get('Origin') !== u.origin) return json({ error: 'forbidden' }, 403); // ほかのサイトからは操作させない
   const t = await req.text(); let d; try { d = t.length < 600 && JSON.parse(t); } catch (e) { d = null; } if (!d || !KEY.test(d.key)) return json({ error: 'bad' }, 400);
