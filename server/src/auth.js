@@ -28,7 +28,11 @@ function done(msg, key, pop) {
     { status: key ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${n}'; script-src 'nonce-${n}'; frame-ancestors 'none'; base-uri 'none'`, 'Set-Cookie': cookie('', 0) } });
 }
 
-export async function auth(req, env, u, lobby) { // lobby(op, 中身): レートを持つ Lobby に頼む
+// Cloudflare に入れた名前の大文字・小文字の違いと、SECLET のつづりを直して読む
+const tidy = env => { const o = {}; for (const k in env) if (typeof env[k] === 'string') { const n = k.trim().toUpperCase().replace(/SECLET$/, 'SECRET'), v = env[k].trim(); if (v && (k === n || !o[n])) o[n] = v; } return o; };
+
+export async function auth(req, raw, u, lobby) { // lobby(op, 中身): レートを持つ Lobby に頼む
+  const env = tidy(raw);
   const op = u.pathname.slice(6), back = p => `${u.origin}/auth/cb/${p}`;
   if (op === 'list' && req.method === 'GET') return json(Object.keys(P).filter(p => has(env, p)));
   const m = /^cb\/([a-z]+)$/.exec(op);
