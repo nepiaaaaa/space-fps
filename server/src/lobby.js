@@ -38,7 +38,7 @@ const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.to
 const BENCH = 600000; // 不正で外された人が、次に相手を探せるまで(ミリ秒)
 export class Lobby {
   constructor(ctx, env) {
-    this.ctx = ctx; this.env = env; this.rooms = {}; this.busy = new Map(); this.bench = new Map(); /* 不正で外された人の、待ちの終わり */ this.sent = '';
+    this.ctx = ctx; this.env = env; this.rooms = {}; this.busy = new Map(); this.bench = new Map(); /* 不正で外された人の、待ちの終わり */ this.sent = ''; this.tries = new Map(); // ログインの回数。送り元ごとに数え、記録には残さない
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); ctx.blockConcurrencyWhile(async () => { this.rooms = (await ctx.storage.get('rooms')) || {}; });
   }
   all() { return this.ctx.getWebSockets().map(ws => [ws, ws.deserializeAttachment()]).filter(x => x[1]); }
@@ -83,6 +83,7 @@ export class Lobby {
     if (u.pathname === '/count') { const d = await req.json(), r = this.rooms[d.code]; if (r) { if (d.over || d.n < 1) delete this.rooms[d.code]; else { r.n = d.n; } await this.save(); this.tell(); if (this.rooms[d.code]) await this.match(); } return json(0); } // 部屋からの知らせ(外からは届かない)
     if (u.pathname === '/bench') { const now = Date.now(); for (const [k, t] of this.bench) if (t < now) this.bench.delete(k); this.bench.set((await req.json()).k, now + BENCH); return json(0); }
     if (u.pathname === '/result') { const d = await req.json(), m = d.mode; const c = []; for (const x of d.res) c.push(await this.card(x.k)); const to = elo(d.res.map((x, i) => ({ r: c[i].r[m], g: c[i].g[m], s: x.s }))), out = d.res.map((x, i) => [c[i].r[m], to[i]]); for (let i = 0; i < c.length; i++) { c[i].r[m] = to[i]; c[i].g[m]++; await this.ctx.storage.put('r:' + d.res[i].k, c[i]); } return json(out); }
+    if (u.pathname === '/slow') { const now = Date.now(), { ip } = await req.json(); if (this.tries.size > 5000) for (const [q, l] of this.tries) if (now - l[l.length - 1] > 60000) this.tries.delete(q); const l = (this.tries.get(ip) || []).filter(t => now - t < 60000), over = l.length >= 10; if (!over) l.push(now); this.tries.set(ip, l); return json(over); }
     if (u.pathname === '/login') return json(await this.ctx.blockConcurrencyWhile(async () => this.login(await req.json()))); // ログイン(auth.js から。外からは届かない)
     if (u.pathname === '/who' || u.pathname === '/logout' || u.pathname === '/erase') return json(await this.account(u.pathname.slice(1), await req.json()));
     if (/^\/(xp|paid|refund|look|equip|order|inv)$/.test(u.pathname)) { const d = await req.json(); return json(await this.ctx.blockConcurrencyWhile(() => this.goods(u.pathname.slice(1), d))); }

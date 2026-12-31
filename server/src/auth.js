@@ -35,7 +35,7 @@ export async function auth(req, raw, u, lobby) { // lobby(op, 中身): レート
   const env = tidy(raw);
   const op = u.pathname.slice(6), back = p => `${u.origin}/auth/cb/${p}`;
   if (op === 'list' && req.method === 'GET') return json(Object.keys(P).filter(p => has(env, p)));
-  const m = /^cb\/([a-z]+)$/.exec(op), slow = async () => !!raw.AUTH_LIMIT && !(await raw.AUTH_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'none' })).success; // 同じ所からのログインの操作は1分に10回まで。数えるだけで、IPアドレスは保存しない
+  const m = /^cb\/([a-z]+)$/.exec(op), ip = req.headers.get('CF-Connecting-IP') || 'none', slow = async () => (!!raw.AUTH_LIMIT && !(await raw.AUTH_LIMIT.limit({ key: ip })).success) || await lobby('slow', { ip }); /* 前者はおおまかだが軽く、後者は正確 */ // 同じ所からのログインの操作は1分に10回まで。数えるだけで、IPアドレスは保存しない
   if (m && req.method === 'GET') {
     if (await slow()) return done('ログインの回数が多すぎます。1分ほど待ってから、もう一度試してください。', '', false);
     let c = null; try { const v = (req.headers.get('Cookie') || '').split(/;\s*/).find(x => x.startsWith(COOKIE + '=')); c = JSON.parse(new TextDecoder().decode(unb64(v.slice(COOKIE.length + 1)))); } catch (e) { /* 期限切れなど */ }
