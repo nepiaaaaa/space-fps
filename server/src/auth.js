@@ -49,14 +49,15 @@ export async function auth(req, raw, u, lobby) { // lobby(op, 中身): レート
     } catch (e) { const w = String(e.message).slice(0, 60); console.log('login', p, w); return done(`ログインできませんでした。少し待ってから、もう一度試してください。<br><small>理由: ${/^(token \d+( [a-z_]+)?|id_token|sub|login)$/.test(w) ? w : 'other'}</small>`, '', false); /* 失敗のときは窓を閉じず、理由を見せる */ }
   }
   if (req.method !== 'POST' || req.headers.get('Origin') !== u.origin) return json({ error: 'forbidden' }, 403); // ほかのサイトからは操作させない
-  const t = await req.text(); let d; try { d = t.length < 600 && JSON.parse(t); } catch (e) { d = null; } if (!d || !KEY.test(d.key)) return json({ error: 'bad' }, 400);
-  if (op !== 'me' && await slow()) return json({ error: 'slow' }, 429);
+  const t = await req.text(); let d; try { d = t.length < (op === 'conf' ? 5000 : 600) && JSON.parse(t); } catch (e) { d = null; } if (!d || !KEY.test(d.key)) return json({ error: 'bad' }, 400);
+  if (op !== 'me' && op !== 'conf' && await slow()) return json({ error: 'slow' }, 429);
   if (op === 'start') {
     if (!has(env, d.p)) return json({ error: 'off' }, 404); const w = P[d.p], st = rand(24), ver = rand(48), q = new URLSearchParams({ response_type: 'code', client_id: w.id(env), redirect_uri: back(d.p), state: st, ...w.more });
     if (w.pkce) { q.set('code_challenge', b64(await crypto.subtle.digest('SHA-256', enc.encode(ver)))); q.set('code_challenge_method', 'S256'); }
     return json({ url: `${w.auth}?${q}` }, 200, { 'Set-Cookie': cookie(b64(enc.encode(JSON.stringify({ p: d.p, st, ver, key: d.key, pop: !!d.pop }))), 600) });
   }
   if (op === 'me') return json(await lobby('who', { key: d.key, name: typeof d.name === 'string' ? d.name.slice(0, 12) : undefined }));
+  if (op === 'conf') return json(await lobby('conf', { key: d.key, conf: typeof d.conf === 'string' ? d.conf : undefined }));
   if (op === 'logout' || op === 'erase') return json(await lobby(op, { key: d.key }));
   return json({ error: 'none' }, 404);
 }

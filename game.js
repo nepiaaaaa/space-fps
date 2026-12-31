@@ -137,7 +137,9 @@ const FOVS = {
 const FOV_K = { h: 1, h43: 4 / 3, v: 16 / 9 }, RAD = Math.PI / 360;
 const fovToH = (g, v) => 2 * Math.atan(Math.tan(v * RAD) * FOV_K[FOVS[g].base]) / RAD / 2, fovFromH = (g, h) => 2 * Math.atan(Math.tan(h * RAD) / FOV_K[FOVS[g].base]) / RAD / 2;
 const S = Object.assign({ fgame: 'raw', game: 'cod', val: 5, dpi: 800, trim: 1, ads: 1, fov: 100, preset: 'high', fps: false, vol: .5, foe: 1, ear: 'hp', sview: false, dnum: true, adsT: false, crT: false, bind: {} }, PRESETS.high);
-try { Object.assign(S, JSON.parse(localStorage.getItem('spacefps.settings') || '{}')); } catch {}
+// 設定は localStorage と IndexedDB の両方に書く。前者は書き込みが遅れるため、ブラウザーが強制終了すると消えることがある
+const SDEF = JSON.parse(JSON.stringify(S)), idb = (mode, f) => new Promise(ok => { setTimeout(ok, 800, null); try { const q = indexedDB.open('spacefps', 1); q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onerror = q.onblocked = () => ok(null); q.onsuccess = () => { try { const b = q.result, z = f(b.transaction('s', mode, { durability: 'strict' }).objectStore('s')); z.onsuccess = () => { ok(z.result); b.close(); }; z.onerror = () => { ok(null); b.close(); }; } catch { ok(null); } }; } catch { ok(null); } });
+try { const a = JSON.parse(localStorage.getItem('spacefps.settings') || 'null'); let b = null; try { b = JSON.parse(await idb('readonly', s => s.get('settings')) || 'null'); } catch {} if (a) Object.assign(S, a, { at: a.at || 1 }); if (b && (b.at || 0) > (S.at || 0)) Object.assign(S, b); } catch {} // at: 最後に変えた時刻。一度も変えていなければ無い
 if (!GAMES[S.game]) S.game = 'cod';
 if (!FOVS[S.fgame]) S.fgame = 'raw';
 if (!(S.fval > 0)) S.fval = +fovFromH(S.fgame, S.fov).toFixed(1); S.fov = fovToH(S.fgame, S.fval);
@@ -170,7 +172,19 @@ const crossCode = x => { const { px, ...o } = x; if (x.m === 'd') o.p = px.repla
 function readCross(t) { // 壊れたコードなら null
   try { t = t.trim(); if (!t.startsWith('XH1-') || t.length > 4000) return null; const o = JSON.parse(atob(t.slice(4))); if (typeof o.p === 'string') o.px = o.p.replace(/([a-i])(\d{1,3})\./g, (m, a, n) => String('abcdefghi'.indexOf(a)).repeat(Math.min(+n, XN * XN))); return cleanCross(o); } catch { return null; }
 }
-const saveSettings = () => { try { localStorage.setItem('spacefps.settings', JSON.stringify(S)); } catch {} };
+let idbT = 0, confT = 0;
+const saveSettings = (keep) => { if (!keep) S.at = Date.now(); const t = JSON.stringify(S); try { localStorage.setItem('spacefps.settings', t); } catch {} clearTimeout(idbT); idbT = setTimeout(() => idb('readwrite', s => s.put(JSON.stringify(S), 'settings')), 250); if (!keep) { clearTimeout(confT); confT = setTimeout(pushConf, 2500); } };
+// ログイン中は、設定をアカウントにも残す。ブラウザーのデータが消えても、ログインすれば戻る
+function pushConf() { clearTimeout(confT); confT = 0; if (NET.auth.me.on && S.at) NET.auth.conf(JSON.stringify(S)).then(() => store.set('conf', S.at)).catch(() => {}); }
+addEventListener('pagehide', () => { if (confT) pushConf(); });
+async function syncConf() { // このブラウザーに設定が無ければアカウントから戻し、あればアカウントに残す
+  if (!NET.auth.me.on) return; if (S.at) { if (store.get('conf', 0) !== S.at) pushConf(); return; }
+  let o; try { o = JSON.parse((await NET.auth.conf()).conf || 'null'); } catch { return; } if (!o || typeof o !== 'object' || S.at) return;
+  for (const k in SDEF) if (k !== 'bind' && typeof o[k] === typeof SDEF[k] && (typeof o[k] !== 'number' || Number.isFinite(o[k]))) S[k] = o[k];
+  if (o.fval > 0) S.fval = +o.fval; if (!GAMES[S.game]) S.game = 'cod'; if (!FOVS[S.fgame]) S.fgame = 'raw'; S.fov = fovToH(S.fgame, S.fval); if (o.x && typeof o.x === 'object') S.x = cleanCross(o.x);
+  S.bind = {}; for (const k in ACTIONS) if (/^[A-Za-z0-9]{1,20}$/.test(o.bind?.[k])) S.bind[k] = o.bind[k];
+  S.at = +o.at || 1; store.set('conf', S.at); saveSettings(true); volume = S.vol; setVolume(); fovRange(); applyGraphics(); showSettings(); $('n-msg').textContent = '保存していた設定を戻しました。';
+}
 const degPerCount = () => S.game === 'cm' ? 360 * 2.54 / (S.dpi * S.val) : S.val * GAMES[S.game].deg; // 1カウントあたりの角度
 const cm360 = () => 360 * 2.54 / (S.dpi * degPerCount());
 const vfov = () => 2 * Math.atan(Math.tan(S.fov * Math.PI / 360) * 9 / 16) * 180 / Math.PI; // 横の視野角(16:9)を縦に直す
@@ -1539,7 +1553,7 @@ function drawLogin() {
 }
 NET.onxp = d => { if (!d || !MP.on) return; if (SK.free) { d.won = []; d.gift = false; } const I = window.FPSItems, a = I.tier(d.from), b = I.tier(d.to); setTimeout(() => { feed(`+${d.add | 0} XP`, d.full ? '今日の上限に達しました' : b > a ? `バトルパス ${b}段` : 'バトルパス'); $('n-msg').textContent = `バトルパス +${d.add | 0} XP${b > a ? `  ${b}段になりました` : ''}${d.full ? '(今日の上限に達しました)' : ''}`; }, 900); setTimeout(() => { for (const id of d.won || []) feed(I.by[id].name, 'スキンを獲得'); if (d.gift) feed('有料パスを獲得', 'リリース記念'); const w = [...(d.won || []).map(id => `${I.SLOTS[I.by[id].slot]}「${I.by[id].name}」`), ...(d.gift ? ['リリース記念の有料パス'] : [])]; if (w.length) $('n-msg').textContent += `  ${w.join('、')}を手に入れました`; }, 1000); SK.load(); };
 SK.load().then(() => SK.want());
-NET.auth.onchange = (msg, fresh) => { if (fresh || (msg && !NET.auth.me.on)) SK.load(); loginMsg = NET.auth.me.on ? '' : msg; if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); };
+NET.auth.onchange = (msg, fresh) => { if (fresh || (msg && !NET.auth.me.on)) SK.load(); loginMsg = NET.auth.me.on ? '' : msg; if (msg) $('n-msg').textContent = msg; if (fresh && NET.auth.me.name) { myName = cleanName(NET.auth.me.name); $('n-name').value = myName; try { localStorage.setItem('spacefps.name', myName); } catch {} } else if (fresh && myName) NET.auth.load(myName); drawLogin(); syncConf(); };
 NET.auth.load(); store.set('home', location.pathname === '/play' ? 1 : 0); // ログインのあと、同じ版へ戻るため
 $('n-name').addEventListener('change', () => { if (NET.auth.me.on) NET.auth.load(cleanName($('n-name').value)); });
 function drawFind() {

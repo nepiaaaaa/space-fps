@@ -59,7 +59,7 @@ window.FPSNet = (() => {
   L.close = () => { L.on = L.up = false; L.want = -1; clearTimeout(L.retry); clearInterval(L.ping); const s = L.ws; L.ws = null; if (s) { s.onclose = s.onerror = s.onmessage = null; try { s.close(1000); } catch {} } };
   // ログイン。公開ページで開いたときだけ使える。結果は別ウィンドウが localStorage に書き、storage の知らせで受け取る
   const A = N.auth = { list: [], me: { on: false }, onchange() {} }, home = location.protocol === 'https:' || !!window.FPS_AUTH;
-  const post = async (op, d) => { const r = await fetch('/auth/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...d }) }); if (!r.ok) throw new Error(op + ' ' + r.status); return r.json(); };
+  const post = async (op, d, keepalive = false) => { const r = await fetch('/auth/' + op, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...d }) }); if (!r.ok) throw new Error(op + ' ' + r.status); return r.json(); };
   N.shop = async (op, d) => { const r = await fetch('/shop/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, ...d }) }); if (!r.ok) throw new Error(op + ' ' + r.status); return r.json(); };
   N.look = () => { if (N.open) queue(['look', key, 0]); }; // 自分の装備をサーバーに読み直してもらう
   const again = () => { if (L.up && L.want < 0) say('me', { key, mode: -1 }); }; // レートの表示を取り直す
@@ -67,6 +67,7 @@ window.FPSNet = (() => {
   A.login = async p => { // 先に空の窓を開く(押した直後でないと、ブラウザーに止められる)
     dispatchEvent(new Event('fps-popup')); const w = window.open('about:blank', 'fps-login', 'popup,width=520,height=720'); try { const { url } = await post('start', { p, pop: !!w }); if (w) w.location.href = url; else { try { sessionStorage.setItem('fps-back', 1); } catch {} location.href = url; } A.onchange('開いた画面でログインしてください。'); } catch { w?.close(); A.onchange('ログインの準備ができませんでした。少し待ってから、もう一度押してください。'); }
   };
+  A.conf = conf => post('conf', { conf }, true); // 設定をアカウントに残す。中身を渡さなければ、残してある設定をもらう
   A.end = async op => { try { await post(op); } catch { A.onchange('通信できませんでした。もう一度押してください。'); return; } newKey(); try { localStorage.removeItem('spacefps.login'); } catch {} A.me = { on: false }; again(); A.onchange(op === 'erase' ? 'アカウント、レート、スキンを削除しました。' : 'ログアウトしました。'); };
   addEventListener('storage', async e => { if (e.key !== 'spacefps.login' || !e.newValue) return; readKey(); if (e.newValue.startsWith('no')) { A.onchange('ログインしませんでした。'); return; } await A.load(); again(); A.onchange('ログインしました。', true); });
   addEventListener('pagehide', () => { L.close(); N.leave(); });
