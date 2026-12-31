@@ -1,7 +1,7 @@
 // スキンの一覧。ゲームとサーバーの両方で使う(publish.py が server/src/items.js にも写す)。値段は税込の円
 // slot: s 兵士、r ライフル、g ショットガン、l ランチャー、b ブレード / rar: 0 最初から、1 レア、2 エピック、3 レジェンド / fx: 倒したときの演出
 globalThis.FPSItems = (() => {
-  const PRICE = [0, 240, 480, 980], PASS = { id: 'pass1', season: 1, name: 'バトルパス シーズン1', price: 950, step: 800, tiers: 30, cap: 4000 }; // step: 1段に必要なXP、cap: 1日にもらえるXPの上限
+  const PRICE = [0, 120, 240, 240], PASS = { id: 'pass1', season: 1, name: 'バトルパス シーズン1', price: 950, step: 800, tiers: 30, cap: 4000, gift: 3 }; // step: 1段に必要なXP、cap: 1日にもらえるXPの上限、gift: リリース記念。この日数だけ遊ぶと有料パスを無料でもらえる(0 でやめる)
   const FX = { hole: 'ブラックホール', ice: '氷結', fire: '業火', volt: '落雷', saku: '桜吹雪', conf: '紙ふぶき', pix: 'ピクセル分解', gold: '黄金化', nova: '超新星', bub: '泡', crys: '結晶化', soul: '魂' };
   const items = [{ id: 's00', slot: 's', name: '宇宙飛行士', rar: 0 }, { id: 'r00', slot: 'r', name: '標準', rar: 0 }, { id: 'g00', slot: 'g', name: '標準', rar: 0 }, { id: 'l00', slot: 'l', name: '標準', rar: 0 }, { id: 'b00', slot: 'b', name: 'プラズマブレード', rar: 0 }];
   // 兵士 30体(blender/skins.py)
@@ -76,9 +76,12 @@ globalThis.FPSItems = (() => {
   PASS.free = { 3: 'r01', 8: 's16', 13: 'g02', 18: 'b06', 23: 'l03', 28: 's18' };
   PASS.prem = { 1: 's08', 2: 'r05', 4: 'g05', 6: 'l05', 8: 'b17', 10: 's27', 12: 'r08', 14: 'g08', 16: 'l06', 18: 'b14', 20: 's07', 22: 'r17', 24: 'g16', 26: 'l16', 28: 'b16', 30: 's30' };
   const by = Object.assign(Object.create(null), Object.fromEntries(items.map(x => [x.id, x]))); for (const k of ['free', 'prem']) for (const [t, id] of Object.entries(PASS[k])) { by[id].pass = [k, +t]; if (k === 'free') delete by[id].fx; }
-  for (const x of items) x.price = x.pass ? 0 : PRICE[x.rar];
+  // 無料で取れるもの。slot ごとに1つ。[数えるもの, 必要な数]。m 試合、w 勝利、k 撃破(サーバーが数えたもの)
+  const GOAL = { s04: ['m', 3], b02: ['m', 10], r04: ['k', 30], g03: ['w', 3], l04: ['k', 100] }, GOALS = { m: ['試合する', '試合'], w: ['勝つ', '勝'], k: ['撃破する', '撃破'] };
+  for (const id in GOAL) { by[id].goal = GOAL[id]; delete by[id].fx; }
+  for (const x of items) x.price = x.pass || x.goal ? 0 : PRICE[x.rar];
   const tier = xp => Math.min(PASS.tiers, Math.floor((xp || 0) / PASS.step));
-  // 持ち物の判定。inv: サーバーに保存した { own, xp, prem }。t は決済のテスト中に得たもので、本番のかぎに替えると使えなくなる
-  const owns = (inv, id, test) => { const x = by[id], ok = s => s && (s !== 't' || test); if (!x) return false; if (!x.rar || ok(inv.own?.[id])) return true; return !!x.pass && x.pass[1] <= tier(inv.xp?.[PASS.season]) && (x.pass[0] === 'free' || !!ok(inv.prem?.[PASS.season])); };
-  return { items, by, FX, PASS, PRICE, SLOTS: { s: '兵士', r: 'ライフル', g: 'ショットガン', l: 'ランチャー', b: 'ブレード' }, RAR: ['標準', 'レア', 'エピック', 'レジェンド'], tier, owns };
+  // 持ち物の判定。inv: サーバーに保存した { own, xp, prem, st }。t は決済のテスト中に得たもので、本番のかぎに替えると使えなくなる
+  const owns = (inv, id, test) => { const x = by[id], ok = s => s && (s !== 't' || test); if (!x) return false; if (!x.rar || ok(inv.own?.[id])) return true; if (x.goal) return (inv.st?.[x.goal[0]] || 0) >= x.goal[1]; return !!x.pass && x.pass[1] <= tier(inv.xp?.[PASS.season]) && (x.pass[0] === 'free' || !!ok(inv.prem?.[PASS.season])); };
+  return { items, by, FX, PASS, PRICE, GOALS, SLOTS: { s: '兵士', r: 'ライフル', g: 'ショットガン', l: 'ランチャー', b: 'ブレード' }, RAR: ['標準', 'レア', 'エピック', 'レジェンド'], tier, owns };
 })();

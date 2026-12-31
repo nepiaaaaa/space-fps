@@ -65,7 +65,7 @@ export class Room {
   }
   give() { // 試合の結果からバトルパスのXPを渡す。結果はサーバーが数えたもので、1分に満たない試合は数えない
     const m = this.ref.m, now = Date.now(), min = m ? (now - m.t0) / 60000 : 0; if (min < 1) return; const top = Math.max(...(m.size ? m.score : [...m.e.values()].map(e => e.k))), l = [];
-    for (const [id, ws] of this.peers()) { const a = ws.deserializeAttachment(), e = m.e.get(id); if (!a?.u || !e || (m.size && e.t < 0)) continue; const win = m.size ? m.score[e.t] === top && m.score[0] !== m.score[1] : e.k === top && top > 0; l.push({ id, u: a.u, x: Math.round(Math.min(min, 10) * 30 + Math.min(e.k, 30) * 20 + (win ? 100 : 0)) }); }
+    for (const [id, ws] of this.peers()) { const a = ws.deserializeAttachment(), e = m.e.get(id); if (!a?.u || !e || (m.size && e.t < 0)) continue; const win = m.size ? m.score[e.t] === top && m.score[0] !== m.score[1] : e.k === top && top > 0; l.push({ id, u: a.u, k: e.k, w: win, x: Math.round(Math.min(min, 10) * 30 + Math.min(e.k, 30) * 20 + (win ? 100 : 0)) }); }
     if (l.length) this.ctx.waitUntil((async () => { const r = await (await this.lobby('xp', { l })).json(); l.forEach((x, i) => { const p = this.peers().get(x.id), a = p?.deserializeAttachment(); if (a?.u === x.u) this.put(p, [['_xp', r[i]]]); }); })().catch(e => console.log('xp', e)));
   }
   look(ws, id, key) { // 装備を持ち主の記録から読み、部屋の全員に知らせる。持っていないスキンは使えない

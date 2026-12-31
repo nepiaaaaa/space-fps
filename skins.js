@@ -126,14 +126,14 @@ addEventListener('storage', e => { if (e.key !== 'spacefps.shop' || !e.newValue)
 // ───── 画面 ─────
 let tab = 's', sel = 's00', view = null, turn = .5, drag = 0, zoom = 1, demo = 0; const yen = n => '¥' + n.toLocaleString('ja-JP');
 const TH = 12, thumb = id => { const i = F.items.indexOf(F.by[id]); return `background-position:${(i % TH) / (TH - 1) * 100}% ${Math.floor(i / TH) / (Math.ceil(F.items.length / TH) - 1) * 100}%`; };
-function why(x) { if (own(x.id)) return ''; if (x.pass) return `バトルパス ${x.pass[1]}段${x.pass[0] === 'prem' ? '(有料)' : '(無料)'}`; return yen(x.price); }
+function why(x) { if (own(x.id)) return ''; if (x.pass) return `バトルパス ${x.pass[1]}段${x.pass[0] === 'prem' ? '(有料)' : '(無料)'}`; if (x.goal) return `無料: ${x.goal[1]}${F.GOALS[x.goal[0]][1]}`; return yen(x.price); }
 function draw() {
   if (K.open === 'pass') return drawPass(); const x = F.by[sel], has = own(sel), eq = K.me.eq[x.slot] === sel, b = $('k-act');
   for (const t of document.querySelectorAll('#k-tabs button')) t.setAttribute('aria-pressed', t.value === tab);
   $('k-grid').innerHTML = F.items.filter(q => q.slot === tab).map(q => `<button class="kc r${q.rar}${own(q.id) ? '' : ' no'}" data-id="${q.id}" aria-pressed="${q.id === sel}"><i style="${thumb(q.id)}"></i><span>${esc(q.name)}</span><small>${K.me.eq[q.slot] === q.id ? '装備中' : own(q.id) ? '' : why(q)}</small></button>`).join('');
   for (const c of document.querySelectorAll('#k-grid .kc')) c.onclick = () => { pick(c.dataset.id); };
   $('k-name').textContent = x.name; $('k-rar').textContent = F.RAR[x.rar]; $('k-rar').className = 'r' + x.rar; $('k-fxn').textContent = x.fx ? `キルエフェクト: ${F.FX[x.fx]}` : ''; $('k-try').hidden = !x.fx;
-  b.disabled = false; b.onclick = null; if (has) { b.textContent = eq ? '装備中' : '装備する'; b.disabled = eq; b.onclick = () => equip(sel); } else if (x.pass) { b.textContent = 'バトルパスを見る'; b.onclick = () => K.show('pass'); } else sellBtn(b, x.id, x.price); $('k-why').textContent = has ? '' : x.pass ? why(x) + 'で手に入ります。' : sellNote();
+  b.disabled = false; b.onclick = null; if (has) { b.textContent = eq ? '装備中' : '装備する'; b.disabled = eq; b.onclick = () => equip(sel); } else if (x.pass) { b.textContent = 'バトルパスを見る'; b.onclick = () => K.show('pass'); } else if (x.goal) { b.textContent = `あと${x.goal[1] - (K.me.st?.[x.goal[0]] || 0)}${F.GOALS[x.goal[0]][1]}`; b.disabled = true; } else sellBtn(b, x.id, x.price); $('k-why').textContent = has ? '' : x.pass ? why(x) + 'で手に入ります。' : x.goal ? `オンラインで合計${x.goal[1]}${F.GOALS[x.goal[0]][1]}すると、無料で手に入ります(今 ${K.me.st?.[x.goal[0]] || 0})。1分以上の試合を数えます。` : sellNote();
 }
 const sellNote = () => K.me.sell ? K.me.login ? (K.me.test ? '決済のテスト中です。実際の代金はかかりません。' : '') : '購入には「対戦」画面でのログインが必要です。' : '販売の準備中です。見た目は今から確かめられます。';
 function sellBtn(b, id, price) { b.textContent = `${yen(price)} で購入`; b.disabled = !K.me.sell || !K.me.login; b.onclick = () => buy(id); $('k-legal').hidden = $('v-legal').hidden = !K.me.sell; }
@@ -142,7 +142,7 @@ function drawPass() {
   const cell = (id, k, i) => { if (!id) return '<td></td>'; const x = F.by[id], g = i <= t && (k === 'free' || pr); return `<td><button class="kc r${x.rar}${g ? '' : ' no'}" data-id="${id}"><i style="${thumb(id)}"></i><span>${esc(x.name)}</span><small>${g ? '獲得済み' : F.SLOTS[x.slot]}</small></button></td>`; }, n = Array.from({ length: P.tiers }, (_, i) => i + 1);
   $('v-track').innerHTML = `<table><tr><th></th>${n.map(i => `<th class="${i <= t ? 'on' : ''}">${i}</th>`).join('')}</tr><tr><th>無料</th>${n.map(i => cell(P.free[i], 'free', i)).join('')}</tr><tr><th>有料</th>${n.map(i => cell(P.prem[i], 'prem', i)).join('')}</tr></table>`;
   for (const c of document.querySelectorAll('#v-track .kc')) c.onclick = () => { tab = F.by[c.dataset.id].slot; K.show('skin'); pick(c.dataset.id); };
-  if (pr) { b.textContent = '有料パスを利用中'; b.disabled = true; } else sellBtn(b, P.id, P.price); $('v-why').textContent = pr ? '' : sellNote();
+  if (pr) { b.textContent = '有料パスを利用中'; b.disabled = true; } else sellBtn(b, P.id, P.price); $('v-why').textContent = pr ? K.me.prem?.[P.season] === 'g' ? 'リリース記念の有料パスを受け取りました。' : '' : sellNote(); $('v-gift').hidden = pr || !P.gift; $('v-gift').textContent = `リリース記念: オンラインで合計${P.gift}日遊ぶと、有料パスを無料でもらえます。今 ${Math.min(K.me.days || 0, P.gift)}日 / ${P.gift}日(1分以上の試合をした日。連続でなくても大丈夫です)`;
 }
 // 立体の表示。ゲーム本体と同じ描画の仕組みを使い、パネルの右の空いた所に出す
 const vs = new THREE.Scene(), vc = new THREE.PerspectiveCamera(30, 1, .05, 60), stand = new THREE.Group(); vs.add(stand); vs.background = col(0x060b14); { const k = new THREE.DirectionalLight(0xfff2e0, 3.2), r = new THREE.DirectionalLight(0x6fc4ff, 2.6); k.position.set(2, 3, 4); r.position.set(-3, 2, -3); vs.add(k, r, new THREE.HemisphereLight(0x9fc4ff, 0x20242c, 1.1)); const f = new THREE.Mesh(new THREE.CircleGeometry(1.5, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x16202e, roughness: .35, metalness: .4 })); f.position.y = -1.12; const g = new THREE.Mesh(new THREE.TorusGeometry(1.5, .012, 8, 90).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x53e6ff })); g.position.y = -1.12; vs.add(f, g); K.floor = [f, g]; }
