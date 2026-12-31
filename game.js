@@ -1004,7 +1004,7 @@ function hud(dt) {
   $('score').textContent = MP.on ? (MP.players.get(NET.id)?.k ?? 0) : G.score.toLocaleString(); $('combo').textContent = G.combo > 1 ? `${G.combo} 連続 ×${G.combo}` : '';
   $('wave').textContent = MP.on ? mpTop() : G.wave ? `ウェーブ ${G.wave}` : ''; $('left').textContent = MP.on ? mpClock() : G.breakT > 0 ? `次の襲来まで ${Math.ceil(G.breakT)} 秒` : `残り ${enemies.length + G.queue.length} 機`;
   $('wname').textContent = w.name; $('ammo').textContent = w.blade ? '−' : G.ammo[G.weapon]; $('mag').className = G.reload > 0 ? 're' : !w.blade && G.ammo[G.weapon] <= w.mag * .25 ? 'low' : ''; $('mag').style.setProperty('--n', w.blade ? 1 : w.mag); $('b-mag').style.width = pc(G.reload > 0 ? 1 - G.reload / w.reload : w.blade ? 1 : G.ammo[G.weapon] / w.mag); $('reserve').textContent = w.blade ? '速度アップ中' : '/ ' + (w.reserve === Infinity ? '∞' : G.res[G.weapon]);
-  const slots = WEAPONS.map((q, i) => i === G.weapon ? `<b>${i + 1}</b>` : i + 1).join('  '); if ($('slots').innerHTML !== slots) $('slots').innerHTML = slots;
+  const slots = WEAPONS.map((q, i) => i === G.weapon ? `<b>${slotKey(i)}</b>` : slotKey(i)).join('  '); if ($('slots').innerHTML !== slots) $('slots').innerHTML = slots;
   { const q = Math.round((G.recoil * 9 + (G.weapon === 1 ? 9 : 0) - G.zoom * 3) * 2) / 2; if (q !== crossAt) { crossAt = q; drawCross(document.getElementById('cross'), S.x, q); } }
   for (const q of dnums) { q.t -= dt; const on = q.t > 0 && (dnumV.copy(q.p).setY(q.p.y + .9 + (.8 - q.t) * .7).project(camera), dnumV.z < 1); q.el.style.opacity = on ? clamp(q.t * 3, 0, 1) : 0; if (on) q.el.style.transform = `translate(${((dnumV.x + 1) * innerWidth / 2 + q.x).toFixed(1)}px,${((1 - dnumV.y) * innerHeight / 2).toFixed(1)}px)`; }
   drawEars(dt);
@@ -1035,9 +1035,10 @@ function lock() {
   p?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; return view.requestPointerLock(); } relock = setTimeout(() => { if (state === 'play' && !document.pointerLockElement) view.requestPointerLock({ unadjustedMovement: true })?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; view.requestPointerLock(); } }); }, 1300); }); // Esc 直後は拒否されるため再試行
 }
 // キーの割り当て。中では元のキー名で扱い、ここで置き換える
-const ACTIONS = { KeyW: '前へ', KeyS: '後ろへ', KeyA: '左へ', KeyD: '右へ', Space: 'ジャンプ', ShiftLeft: 'スプリント・ダッシュ', KeyC: 'しゃがむ・スライディング', KeyR: 'リロード', KeyV: '近接攻撃', KeyG: '重力グレネード', KeyF: '軌道砲' };
+const ACTIONS = { KeyW: '前へ', KeyS: '後ろへ', KeyA: '左へ', KeyD: '右へ', Space: 'ジャンプ', ShiftLeft: 'スプリント・ダッシュ', KeyC: 'しゃがむ・スライディング', KeyR: 'リロード', KeyV: '近接攻撃', KeyG: '重力グレネード', KeyF: '軌道砲', Digit1: '武器1 アサルトライフル', Digit2: '武器2 ショットガン', Digit3: '武器3 プラズマランチャー', Digit4: '武器4 プラズマブレード' };
 const PAIR = { ShiftRight: 'ShiftLeft', ControlLeft: 'KeyC', ControlRight: 'KeyC' };
 const keyName = c => ({ Space: 'Space', ShiftLeft: '左Shift', ShiftRight: '右Shift', ControlLeft: '左Ctrl', ControlRight: '右Ctrl', AltLeft: '左Alt', AltRight: '右Alt', CapsLock: 'CapsLock', Mouse1: 'ホイール押し', Mouse3: 'サイドボタン(戻る)', Mouse4: 'サイドボタン(進む)' })[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', '矢印');
+const slotKey = i => { const c = S.bind['Digit' + (i + 1)]; return !c ? i + 1 : { Mouse1: 'M3', Mouse3: 'M4', Mouse4: 'M5' }[c] || keyName(c); }; // 画面の右下に出す、武器のキー
 function realKey(c) { for (const a in ACTIONS) if (S.bind[a] === c) return a; const o = ACTIONS[c] ? c : PAIR[c]; return o && S.bind[o] ? '' : c; }
 function clearInput() { for (const k in keys) keys[k] = false; mouse.l = mouse.r = false; }
 function begin() {
@@ -1104,7 +1105,7 @@ function showSettings() {
   for (const k of ['foe', 'ear']) if (document.activeElement !== $('s-' + k)) $('s-' + k).value = S[k]; for (const k of ['sview', 'dnum', 'adsT', 'crT']) $('s-' + k).checked = S[k];
   crossAt = null; drawCross($('s-xprev'), S.x); if (!$('set-x').hidden) showCross();
   $('k-list').innerHTML = Object.entries(ACTIONS).map(([k, n]) => `<div class="row"><span>${n}</span><button class="sub small" data-bind="${k}">${binding === k ? 'キーを押す' : keyName(S.bind[k] || k) + (k === 'KeyC' && !S.bind[k] ? ' / Ctrl' : '')}</button></div>`).join(''); $('k-reset').hidden = !Object.keys(S.bind).length;
-  for (const el of document.querySelectorAll('kbd[data-k]')) { const k = el.dataset.k, b = S.bind[k.replace(/2$/, '')]; el.hidden = k.endsWith('2') && !!b; if (b) el.textContent = keyName(b); else if (el.dataset.t) el.textContent = el.dataset.t; }
+  for (const el of document.querySelectorAll('kbd[data-k]')) { const k = el.dataset.k, b = S.bind[k === 'KeyC2' ? 'KeyC' : k]; el.hidden = k === 'KeyC2' && !!b; if (b) el.textContent = keyName(b); else if (el.dataset.t) el.textContent = el.dataset.t; }
   const g = GAMES[S.game], c = cm360();
   $('s-game').value = S.game; $('s-vlabel').textContent = S.game === 'cm' ? '360° の距離(cm)' : 'そのゲームでの感度';
   for (const [id, v] of [['s-val', S.val], ['s-dpi', S.dpi], ['s-ads', S.ads], ['s-fov', S.fval], ['s-fovn', S.fval], ['s-vol', S.vol], ['s-scale', S.scale], ['s-shadow', S.shadow], ['s-aa', S.aa], ['s-rocks', S.rocks]]) if (document.activeElement !== $(id)) $(id).value = v;
@@ -1118,7 +1119,7 @@ function showSettings() {
 }
 let binding = '', bindUp = 0; // 設定画面で押すのを待っているキー
 function setBind(code) {
-  const k = binding; binding = ''; bindUp = performance.now(); if (code && code !== 'Escape' && !/^(Tab|Meta.*|F\d+|Digit[123])$/.test(code)) {
+  const k = binding; binding = ''; bindUp = performance.now(); if (code && code !== 'Escape' && !/^(Tab|Meta.*|F\d+)$/.test(code)) {
     const old = S.bind[k] || k, other = Object.keys(ACTIONS).find(a => a !== k && (S.bind[a] || a) === code); // すでに使っているキーなら入れ替える
     const put = (a, c) => { if (a === c) delete S.bind[a]; else S.bind[a] = c; }; put(k, code); if (other) put(other, old);
   } changed();
