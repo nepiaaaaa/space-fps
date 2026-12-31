@@ -14,7 +14,7 @@ function fsCheck() {
 }
 const goFull = async () => {
   try { await root.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { console.warn(e); $('fs-msg').textContent = 'フルスクリーンに切り替えられませんでした。F11 キーを押してみてください。'; $('fs-no').hidden = false; fsHold = false; fsCheck(); return; }
-  try { await navigator.keyboard?.lock?.(['Escape', 'KeyW', 'KeyN', 'KeyT']); } catch {} // Esc は一時停止に使い(長押しで解除)、Ctrl+W などでタブが閉じないようにする
+  try { await navigator.keyboard?.lock?.(['Escape', 'KeyW', 'KeyN', 'KeyT', 'MetaLeft', 'MetaRight']); } catch {} // Windows キーの押し間違いで試合から離れないようにする。Esc は一時停止に使い(長押しで解除)、Ctrl+W などでタブが閉じないようにする
   fsCheck();
 };
 $('fs-yes').onclick = goFull;
@@ -234,13 +234,14 @@ const skyMat = new THREE.ShaderMaterial({ // 全天球の絵を向きから直�
 });
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 48, 32), skyMat);
 sky.renderOrder = -1; scene.add(sky);
-{ // 金属に映り込む環境
+const makeEnv = () => { // 金属に映り込む環境。映像が止まって復旧したときにも作り直す
   const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMat));
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(7), new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 14, 11) }));
   lamp.position.copy(SUN).multiplyScalar(40); s.add(lamp);
   const fill = new THREE.Mesh(new THREE.SphereGeometry(16), new THREE.MeshBasicMaterial({ color: new THREE.Color(.75, .5, .32) })); fill.position.set(-22, 5, -32); s.add(fill); // 惑星の照り返し
   const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(s, .02).texture; pm.dispose();
-}
+};
+makeEnv();
 const sun = new THREE.DirectionalLight(0xfff0dc, 3.5);
 sun.position.copy(SUN).multiplyScalar(90); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -1046,7 +1047,7 @@ let rawMouse = true, lastMx = 0, lastMt = 0; // rawMouse: Windows の補正を�
 function lock() {
   clearTimeout(relock);
   let p; try { p = view.requestPointerLock({ unadjustedMovement: true }); } catch { rawMouse = false; p = view.requestPointerLock?.(); } // Windows のポインター加速を通さない
-  p?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; return view.requestPointerLock(); } relock = setTimeout(() => { if (state === 'play' && !document.pointerLockElement) view.requestPointerLock({ unadjustedMovement: true })?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; view.requestPointerLock(); } }); }, 1300); }); // Esc 直後は拒否されるため再試行
+  p?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; return view.requestPointerLock(); } relock = setTimeout(() => { if (state === 'play' && !MP.menu && !document.pointerLockElement) view.requestPointerLock({ unadjustedMovement: true })?.catch?.(e => { if (e.name === 'NotSupportedError') { rawMouse = false; view.requestPointerLock(); } }); }, 1300); }); // Esc 直後は拒否されるため再試行
 }
 // キーの割り当て。中では元のキー名で扱い、ここで置き換える
 const ACTIONS = { KeyW: '前へ', KeyS: '後ろへ', KeyA: '左へ', KeyD: '右へ', Space: 'ジャンプ', ShiftLeft: 'スプリント・ダッシュ', KeyC: 'しゃがむ・スライディング', KeyR: 'リロード', KeyV: '近接攻撃', KeyG: '重力グレネード', KeyF: '軌道砲', Digit1: '武器1 アサルトライフル', Digit2: '武器2 ショットガン', Digit3: '武器3 プラズマランチャー', Digit4: '武器4 プラズマブレード' };
@@ -1054,6 +1055,28 @@ const PAIR = { ShiftRight: 'ShiftLeft', ControlLeft: 'KeyC', ControlRight: 'KeyC
 const keyName = c => ({ Space: 'Space', ShiftLeft: '左Shift', ShiftRight: '右Shift', ControlLeft: '左Ctrl', ControlRight: '右Ctrl', AltLeft: '左Alt', AltRight: '右Alt', CapsLock: 'CapsLock', Mouse1: 'ホイール押し', Mouse3: 'サイドボタン(戻る)', Mouse4: 'サイドボタン(進む)' })[c] || c.replace(/^(Key|Digit)/, '').replace('Arrow', '矢印');
 const slotKey = i => { const c = S.bind['Digit' + (i + 1)]; return !c ? i + 1 : { Mouse1: 'M3', Mouse3: 'M4', Mouse4: 'M5' }[c] || keyName(c); }; // 画面の右下に出す、武器のキー
 function realKey(c) { for (const a in ACTIONS) if (S.bind[a] === c) return a; const o = ACTIONS[c] ? c : PAIR[c]; return o && S.bind[o] ? '' : c; }
+// 試合中なのにマウスをつかめていないときは、そのことを画面に出し、クリックかキーで戻れるようにする
+let freeAt = 0; const canLock = !!view.requestPointerLock;
+function checkLock(now) {
+  const free = canLock && state === 'play' && !MP.menu && !MP.over && !document.pointerLockElement; if (!free) freeAt = 0; else if (!freeAt) freeAt = now;
+  const show = free && now - freeAt > 400; if ($('back').hidden === show) { $('back').hidden = !show; if (show) { clearInput(); note('マウスをつかめなかった'); } }
+}
+$('back').addEventListener('mousedown', e => { e.preventDefault(); lock(); });
+// 止まった原因をあとで調べられるように、このブラウザーの中にだけ残す
+const notes = (() => { try { const l = JSON.parse(localStorage.getItem('spacefps.log') || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } })();
+function note(t) { const d = new Date(), at = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, s = String(t).slice(0, 160); if (notes.some(n => n[0] === at && n[1] === s)) return; notes.unshift([at, s]); notes.length = Math.min(notes.length, 12); try { localStorage.setItem('spacefps.log', JSON.stringify(notes)); } catch {} drawNotes(); }
+function drawNotes() { $('s-log').hidden = !notes.length; $('s-logt').textContent = notes.map(n => n.join('  ')).join('\n'); }
+drawNotes();
+let bad = 0;
+function guard(f, name) { // 1か所で失敗しても、画面全体は止めない
+  try { f(); return true; } catch (e) { console.error(e); note(`${name}: ${e?.message || e}`); return false; }
+}
+function rescue() { // 失敗が続くときは、固まったままにせずメニューへ戻す
+  bad = 0; const m = '問題が起きたため、メニューに戻りました。もう一度始めてください。'; try { if (MP.on) mpQuit(m); else { reset(); state = 'over'; if (document.pointerLockElement) document.exitPointerLock(); showMenu('中断しました', m, 'もう一度'); } } catch (e) { console.error(e); state = 'menu'; if (document.pointerLockElement) document.exitPointerLock(); $('gl').hidden = false; } // 戻すこともできなければ、開き直してもらう
+}
+view.addEventListener('webglcontextlost', () => { note('映像の処理が止まった'); $('gl').hidden = false; pause(); });
+view.addEventListener('webglcontextrestored', () => { $('gl').hidden = true; setTimeout(() => guard(() => { makeEnv(); applyGraphics(); sun.shadow.needsUpdate = true; }, '映像の復旧')); });
+$('gl-re').onclick = () => { state = 'menu'; location.reload(); };
 function clearInput() { for (const k in keys) keys[k] = false; mouse.l = mouse.r = false; }
 function begin() {
   initAudio(); if (state !== 'pause') reset();
@@ -1069,7 +1092,7 @@ function gameOver() {
   play('boom', .6);
 }
 function showBest() { const b = store.get('best', 0); $('best').textContent = b ? `自己ベスト ${b.toLocaleString()}` : ''; }
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pause(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pause(); else if (document.pointerLockElement === view && (state !== 'play' || MP.menu)) document.exitPointerLock(); }); // メニューを開いた後に遅れてつかんだときは、すぐ放す
 fsLost = pause; // 全画面が解除されたら止める
 addEventListener('blur', () => { if (MP.on) clearInput(); else pause(); });
 document.addEventListener('mousemove', e => {
@@ -1090,9 +1113,9 @@ const crouchKey = () => keys.KeyC || keys.ControlLeft || keys.ControlRight || (!
 addEventListener('beforeunload', e => { if (state === 'play' && !MP.menu) { e.preventDefault(); e.returnValue = ''; } }); // Ctrl+W で誤って閉じるのを防ぐ
 addEventListener('keydown', e => {
   if (state !== 'play' || MP.menu) return;
-  if (e.code === 'Escape') { pause(); return; }
+  if (e.code === 'Escape') { pause(); return; } if (!document.pointerLockElement && !e.repeat) lock();
   if (e.code === 'Tab' && MP.on) { e.preventDefault(); $('board').hidden = false; mpBoard(); return; }
-  if (['Space', 'Tab', 'AltLeft', 'AltRight'].includes(e.code) || e.ctrlKey) e.preventDefault(); // Ctrl を押しながらの操作でブラウザの機能を動かさない
+  if (['Space', 'Tab', 'AltLeft', 'AltRight'].includes(e.code) || e.ctrlKey || /^(F1|F3|F5|F6|F7|F10)$/.test(e.code) || e.altKey && /^Arrow/.test(e.code)) e.preventDefault(); // Ctrl を押しながらの操作でブラウザの機能を動かさない
   press(e.code, e.repeat);
 });
 function press(code, repeat) {
@@ -1291,7 +1314,7 @@ function mpStart(elapsed, o) { if (o) { PVP.goal = clamp(o.goal | 0, 1, 99) || 2
 }
 function mpMenu(open) {
   MP.menu = open; $('menu').hidden = !open;
-  if (open) { clearInput(); if (document.pointerLockElement) document.exitPointerLock(); $('p-main').hidden = $('p-set').hidden = true; $('p-net').hidden = false; mpRoom(); } else { clearInput(); lock(); }
+  if (open) { clearTimeout(relock); clearInput(); if (document.pointerLockElement) document.exitPointerLock(); $('p-main').hidden = $('p-set').hidden = true; $('p-net').hidden = false; mpRoom(); } else { clearInput(); lock(); }
 }
 function mpDie(by, head) {
   stopReload(); G.hp = 0;  G.deadT = PVP.respawn; G.streak = 0; keys.jump = keys.slide = keys.dash = keys.stay = false; if (S.adsT) mouse.r = false; /* 押したままのキーは残し、復活後すぐ動けるようにする */ mpScore(NET.id, by, head);
@@ -1569,12 +1592,13 @@ function frame(now) {
   requestAnimationFrame(frame);
   fpsN++; if (now - fpsT > 500) { if (S.fps) $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'; fpsT = now; fpsN = 0; }
   const raw = now - last, dt = clamp(raw / 1000, 0, .05); last = now;
-  if (MP.solo && MP.menu && !MP.over) MP.t0 += raw; else if (state === 'play') update(dt); // 1人用はメニュー中に止まる
-  if (state !== 'pause') { effects(dt); SK.update(dt, SK.open ? SK.stand.vc : camera); }
+  if (raw > 1500 && state === 'play' && !MP.menu && !document.hidden) note(`${(raw / 1000).toFixed(1)}秒止まった`); checkLock(now);
+  if (MP.solo && MP.menu && !MP.over) MP.t0 += raw; else if (state === 'play') { if (guard(() => update(dt), '進行')) bad = 0; else if (++bad > 90) rescue(); } // 1人用はメニュー中に止まる
+  guard(() => { if (state !== 'pause') { effects(dt); SK.update(dt, SK.open ? SK.stand.vc : camera); } }, '演出'); guard(() => {
   if (state === 'menu') { menuT += dt * .06; camera.position.set(Math.sin(menuT) * 44, 15, Math.cos(menuT) * 44); camera.lookAt(-6, 6, -8); sky.position.copy(camera.position); }
   else if (state !== 'pause') { placeCamera(dt); hud(dt); }
-  if (ac) { if (state === 'play') updateListener(); updateHums(state === 'play' && !MP.over && !(MP.solo && MP.menu)); }
-  if (SK.open === 'skin') { SK.render(renderer, dt); skOn = true; } else { if (skOn) { skOn = false; resize(); } composer.render(); }
+  if (ac) { if (state === 'play') updateListener(); updateHums(state === 'play' && !MP.over && !(MP.solo && MP.menu)); } }, '画面'); guard(() => {
+  if (SK.open === 'skin') { SK.render(renderer, dt); skOn = true; } else { if (skOn) { skOn = false; resize(); } composer.render(); } }, '描画');
 }
 requestAnimationFrame(frame);
 { const t = document.body.textContent + WEAPONS.map(w => w.name).join('') + '0123456789首位残機秒次襲来無低重力戻正常損傷危険勝利使用可能あと人連続撃破脱落ウェーブまもなく足場へ軌道砲着弾落下した';

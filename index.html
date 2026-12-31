@@ -28,6 +28,8 @@
 </head>
 <body>
 <canvas id="view"></canvas>
+<div id="back" hidden><p><b>クリックで操作に戻る</b><span>マウスがゲームから離れています。キーを押しても戻れます。</span></p></div>
+<div id="gl" hidden><p><b>映像を復旧しています</b><span>数秒たっても戻らなければ、開き直してください。</span><button id="gl-re" type="button">開き直す</button></p></div>
 
 <div id="hud" hidden>
   <canvas id="cross"></canvas>
@@ -213,6 +215,7 @@
         <p class="hint">変えたい項目を押してから、使うキーかマウスのサイドボタンを押します。</p>
         <div id="k-list"></div>
         <button id="k-reset" class="sub small">最初の割り当てに戻す</button>
+        <div id="s-log" hidden><h3>止まったときの記録</h3><p class="hint">このブラウザーの中だけに残ります。不具合を伝えるときに使ってください。</p><p id="s-logt"></p></div>
       </section>
     </div>
     <p class="hint">設定にあるゲーム名は、それぞれの会社の商標です。このゲームとは関係ありません。</p>
