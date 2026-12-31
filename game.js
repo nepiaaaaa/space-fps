@@ -485,9 +485,9 @@ const keys = {}, mouse = { l: false, r: false };
 let state = 'menu', time = 0, shake = 0, enemies = [], bolts = [], rockets = [], items = [], grens = [], wells = [], corpses = [], strikes = [];
 let G = {};
 // 友達対戦の状態。NET は通信(net.js)、MP は試合
-const NET = window.FPSNet, MP = { on: false, menu: false, t0: 0, players: new Map(), over: false, solo: false, bots: [], size: 0, score: [0, 0], busy: false }; // size: 1チームの人数(0 は個人戦)
+const NET = window.FPSNet, MP = { sp: {}, on: false, menu: false, t0: 0, players: new Map(), over: false, solo: false, bots: [], size: 0, score: [0, 0], busy: false }; // size: 1チームの人数(0 は個人戦)
 const teamOf = id => MP.players.get(id)?.t ?? -1, mates = (a, b) => MP.size > 0 && a !== b && teamOf(a) >= 0 && teamOf(a) === teamOf(b), mate = id => mates(NET.id, id);
-const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 2.5, streak: 5, scale: [.82, .66, .36] }; // scale: 武器ごとの対人ダメージ倍率
+const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 3.5, streak: 5, scale: [.82, .66, .36] }; // scale: 武器ごとの対人ダメージ倍率
 const pv = i => MP.on ? PVP.scale[i] : 1, arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function reset() {
   SK.clear();
@@ -1209,7 +1209,26 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
 
 // ───────── 友達との対戦 ─────────
 // 各自が自分の動きと体力を受け持ち、当たり判定は撃った側で行う。部屋の主が得点と時間の基準になる
-const SPAWNS = [[0, 0, 28], [0, 0, -28], [28, 0, 10], [-28, 0, -10], [24, 3.2, 21], [-24, 3.2, -21], [24, 3.2, -21], [-24, 3.2, 21], [12, 0, 12], [-12, 0, -12], [46, 5, -3], [-46, 5, -3]];
+// 復活する場所。物陰で、ほかの場所から見えにくい所を選んである。中心をはさんで反対側にも同じものを置く
+const SPAWNS = [[6, 0, 27], [17, 0, 29], [17, 0, -29], [6, 0, -29], [28, 0, -4], [28, 0, 4], [16, 0, -1], [0, 0, 17], [10, 0, -9], [10, 0, 9], [29, 3.2, -29], [29, 3.2, 29], [29, 0, -17], [29, 0, 17], [17, 0, 8], [17, 0, -8]].flatMap(([x, y, z]) => [[x, y, z], [-x, y, -z]]);
+const spAt = V(), spEye = V(), spDir = V();
+// 復活する場所を選ぶ。foes: [{ p, yaw }](生きている敵)、who: 倒された場所と前に復活した場所を覚えておく入れ物
+function safeSpawn(foes, who) {
+  let best = SPAWNS[0], bd = -1e9;
+  for (const q of SPAWNS) {
+    let s = rand(5), near = 40; spAt.set(q[0], q[1] + 1.3, q[2]);
+    for (const f of foes) {
+      const d = Math.hypot(f.p.x - q[0], f.p.y - q[1], f.p.z - q[2]); near = Math.min(near, d); spEye.set(f.p.x, f.p.y + 1.5, f.p.z);
+      if (canSee(spEye, spAt)) { s -= 30 - d * .2; if (f.yaw !== undefined) { spDir.subVectors(spAt, spEye); if (Math.abs(Math.atan2(Math.sin(Math.atan2(-spDir.x, -spDir.z) - f.yaw), Math.cos(Math.atan2(-spDir.x, -spDir.z) - f.yaw))) < .8) s -= 12; } } // 敵から見える所、敵が向いている先を避ける
+    }
+    s += Math.min(near, 26); if (near < 11) s -= 40; if (who.fell && Math.hypot(who.fell.x - q[0], who.fell.z - q[2]) < 14) s -= 12; /* 倒された場所の近く */ if (who.from?.includes(q)) s -= 15; // 同じ場所が続くと、待ち伏せされる
+    if (s > bd) { bd = s; best = q; }
+  }
+  who.from = [best, who.from?.[0]]; return best;
+}
+function spawnYaw(q) { // 壁ではなく、開けたほうを向いて始める
+  let y = 0, b = -1; const c = Math.atan2(q[0], q[2]); spEye.set(q[0], q[1] + 1.5, q[2]); for (let i = 0; i < 16; i++) { const a = c + i * Math.PI / 8, s = Math.min(18, rayBoxes(spEye, spDir.set(-Math.sin(a), 0, -Math.cos(a)), 18)) + Math.cos(a - c) * 5; if (s > b) { b = s; y = a; } } return Math.atan2(Math.sin(y), Math.cos(y));
+}
 const COLORS = [0xff5a36, 0x3fc8ff, 0xffc52e, 0x7dff5c, 0xd06bff, 0xff6fb5, 0xffffff, 0x35ffd0];
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`).slice(0, 60);
 const cleanName = t => String(t ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 12) || 'プレイヤー';
@@ -1242,9 +1261,9 @@ function firstSpawn(id) { // 試合の始まりはチームごとに反対側か
   const t = teamOf(id); if (!MP.size || t < 0) return null; const i = [...MP.players].filter(([, p]) => p.t === t).map(([q]) => q).sort((a, b) => a - b).indexOf(id), q = TEAM_SPAWN[i % 3]; return t ? [-q[0], q[1], -q[2]] : q;
 }
 function mpSpawn(first) {
-  const foes = enemies.filter(e => e.alive && !mate(e.net)).map(e => e.m.position); let best = SPAWNS[0], bd = -1;
-  for (const q of SPAWNS) { const d = foes.length ? Math.min(...foes.map(p => Math.hypot(p.x - q[0], p.z - q[2]))) + rand(8) : rand(); if (d > bd) { bd = d; best = q; } }
-  best = (first && firstSpawn(NET.id)) || best; pl.pos.set(...best); pl.vel.set(0, 0, 0); pl.yaw = Math.atan2(best[0], best[2]); pl.pitch = 0; pl.low = false; pl.h = 1.75;
+  const foes = enemies.filter(e => e.alive && !mate(e.net)).map(e => ({ p: e.m.position, yaw: e.buf.length ? e.buf[e.buf.length - 1].y : undefined }));
+  if (!first) MP.sp.fell = pl.pos.clone(); else MP.sp = {};
+  const team = first && firstSpawn(NET.id), best = team || safeSpawn(foes, MP.sp); pl.pos.set(...best); pl.vel.set(0, 0, 0); pl.yaw = team ? Math.atan2(best[0], best[2]) : spawnYaw(best); pl.pitch = 0; pl.low = false; pl.h = 1.75;
   Object.assign(G, { hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, nades: 1, reload: 0, slideT: 0, streak: 0, strike: 0, ammo: WEAPONS.map(w => w.mag), res: WEAPONS.map(w => w.reserve === Infinity ? Infinity : 3) }); if (first) clearInput(); G.trigger = false; $('dead').hidden = true;
   G.eyeH = 1.6; G.stepUp = 0; G.nextShot = time + .35; placeCamera(0); // 視点もすぐ復活場所へ移す。残っていると、倒れた場所から1発撃ってしまう
 }
@@ -1337,15 +1356,15 @@ function mpRoom() { // 部屋の画面
 const BOT_LV = [{ acc: .13, react: .75, turn: 4, speed: 5.8 }, { acc: .23, react: .42, turn: 7, speed: 7.2 }, { acc: .38, react: .22, turn: 11, speed: 8.6 }];
 const BOT_NAMES = ['ノヴァ', 'オリオン', 'ベガ', 'リゲル', 'アトラス', 'シリウス', 'カイパー'];
 const botEye = (b, o) => o.set(b.p.x, b.p.y + 1.55, b.p.z), bt1 = V(), bt2 = V(), bt3 = V();
-function botFoes(b) { // 撃てる相手: 自分、ほかの人、ほかの CPU
-  const l = []; if (!(G.deadT > 0) && !mates(b.id, NET.id)) l.push({ id: NET.id, p: pl.pos, v: pl.vel });
-  for (const e of enemies) if (e.net && e.net < 100 && e.alive && e.buf.length && !mates(b.id, e.net)) l.push({ id: e.net, p: e.buf[e.buf.length - 1].p, v: e.vel });
-  for (const q of MP.bots) if (q !== b && q.hp > 0 && !mates(b.id, q.id)) l.push(q); return l;
+function botFoes(b, all) { // 撃てる相手: 自分、ほかの人、ほかの CPU。復活直後の無敵の人は、狙わず追いかけない(all なら入れる)
+  const l = []; if (!(G.deadT > 0) && (all || time >= G.safeT) && !mates(b.id, NET.id)) l.push({ id: NET.id, p: pl.pos, v: pl.vel, yaw: pl.yaw });
+  for (const e of enemies) if (e.net && e.net < 100 && e.alive && e.buf.length && (all || !(e.buf[e.buf.length - 1].f & 16)) && !mates(b.id, e.net)) l.push({ id: e.net, p: e.buf[e.buf.length - 1].p, v: e.vel, yaw: e.buf[e.buf.length - 1].y });
+  for (const q of MP.bots) if (q !== b && q.hp > 0 && (all || time >= q.safeT) && !mates(b.id, q.id)) l.push(q); return l;
 }
 function botSpawn(b) {
-  const foes = botFoes(b).map(f => f.p); let best = SPAWNS[0], bd = -1;
-  for (const q of SPAWNS) { const d = (foes.length ? Math.min(...foes.map(p => Math.hypot(p.x - q[0], p.z - q[2]))) : 0) + rand(10); if (d > bd) { bd = d; best = q; } }
-  best = (b.first && firstSpawn(b.id)) || best; b.first = false; b.p.set(...best); b.v.set(0, 0, 0); Object.assign(b, { yaw: Math.atan2(best[0], best[2]), pitch: 0, hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, tgt: 0, look: 0, seen: 0, goal: null, mag: 30, next: 0, burst: 0, sendT: 0, side: 1, ground: true });
+  const team = b.first && firstSpawn(b.id); b.fellAt = b.p.clone(); b.sp ||= {}; b.sp.fell = b.first ? null : b.fellAt; const best = team || safeSpawn(botFoes(b, true), b.sp);
+  b.last = null;
+  b.first = false; b.p.set(...best); b.v.set(0, 0, 0); Object.assign(b, { yaw: team ? Math.atan2(best[0], best[2]) : spawnYaw(best), pitch: 0, hp: CFG.hp, deadT: 0, safeT: time + PVP.protect, hurtAt: -99, tgt: 0, look: 0, seen: 0, goal: null, mag: 30, next: 0, burst: 0, sendT: 0, side: 1, ground: true });
 }
 function botHurt(b, d, by, head, w = -1) {
   if (b.hp <= 0 || MP.over || time < b.safeT || mates(b.id, by)) return; b.hp -= d; b.hurtAt = time; if (by && by !== b.id && !b.seen) { b.tgt = by; b.look = 0; }
