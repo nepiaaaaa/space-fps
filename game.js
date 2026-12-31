@@ -56,7 +56,7 @@ const WEAPONS = [
   { name: 'アサルトライフル', mag: 30, reserve: Infinity, dmg: 27, rate: .085, spread: .022, pellets: 1, reload: 1.5, kick: .011, color: 0x6fe3ff, auto: true, zoom: 27, adsY: -.118 },
   { name: 'ショットガン', mag: 6, reserve: Infinity, dmg: 30, rate: .7, spread: .06, pellets: 9, reload: 1.8, kick: .06, color: 0xffb347, auto: false, zoom: 14, adsY: -.105 },
   { name: 'プラズマランチャー', mag: 3, reserve: 6, dmg: 320, rate: .8, spread: 0, pellets: 0, reload: 2, kick: .08, color: 0x8dff7a, auto: false, zoom: 18, adsY: -.15 },
-  { name: 'プラズマブレード', mag: Infinity, reserve: Infinity, dmg: 200, pvp: 150, rate: .42, reload: 1, kick: 0, color: 0xff4fc4, auto: true, zoom: 0, adsY: 0, blade: true },
+  { name: 'プラズマブレード', mag: Infinity, reserve: Infinity, dmg: 200, pvp: 60, rate: .5, reload: 1, kick: 0, color: 0xff4fc4, auto: true, zoom: 0, adsY: 0, blade: true },
 ];
 const blade = () => WEAPONS[G.weapon].blade, ads = () => mouse.r && !blade(); // ブレードはのぞき込まない
 const ENEMY = {
@@ -502,7 +502,7 @@ let G = {};
 // 友達対戦の状態。NET は通信(net.js)、MP は試合
 const NET = window.FPSNet, MP = { sp: {}, on: false, menu: false, t0: 0, players: new Map(), over: false, solo: false, bots: [], size: 0, score: [0, 0], busy: false }; // size: 1チームの人数(0 は個人戦)
 const teamOf = id => MP.players.get(id)?.t ?? -1, mates = (a, b) => MP.size > 0 && a !== b && teamOf(a) >= 0 && teamOf(a) === teamOf(b), mate = id => mates(NET.id, id);
-const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 3.5, streak: 5, scale: [.82, .66, .36] }; // scale: 武器ごとの対人ダメージ倍率
+const PVP = { goal: 20, minutes: 10, respawn: 3, protect: 3.5, streak: 5, scale: [.82, .54, .36] }; // scale: 武器ごとの対人ダメージ倍率
 const pv = i => MP.on ? PVP.scale[i] : 1, arr = v => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
 function reset() {
   SK.clear();
@@ -785,7 +785,7 @@ function fire() {
     for (const e of enemies) { if (e.net && mate(e.net)) continue; const q = enemyHit(o, d, e); if (q.t < t) { t = q.t; hit = e; head = q.head; } }
     if (head) heads.add(hit);
     const end = o.clone().addScaledVector(d, t); beam(mz.clone().lerp(end, Math.min(.5, 1.6 / t)), end, wcol(NET.id, i), .55); ends.push(arr(end));
-    if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1 - (t - 6) / 17.5, .08, 1) /* 散弾は6mまで最大、22mでほぼ無力 */ : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
+    if (hit) { total.set(hit, (total.get(hit) || 0) + w.dmg * (w.pellets > 1 ? clamp(1 - (t - 5) / 15, .08, 1) /* 散弾は5mまで最大、19mでほぼ無力 */ : 1) * (head ? 2 : 1)); burst(end, hit.T.color, 3, 5, .1, .3); }
     else if (t < 199) burst(end, wcol(NET.id, i), 4, 4, .08, .3);
   }
   if (total.size) G.hits = (G.hits || 0) + 1; if (heads.size) G.heads = (G.heads || 0) + 1; for (const [e, d] of total) damageEnemy(e, d * pv(i), heads.has(e), i); if (!total.size && ends.length) SFX.impact(v1.fromArray(ends[0]));
@@ -875,7 +875,7 @@ function melee() {
   if (blade()) return slash();
   if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.4;
   for (const e of enemies) { if (e.net && (!e.alive || mate(e.net))) continue; v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && asideOf(e, o, d) < CFG.bladeWide && canSee(o, e.m.position)) { bd = l; best = e; } }
-  if (best) { G.safeT = 0; pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
+  if (best) { G.safeT = 0; pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, MP.on ? 60 : 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
 }
 const hp0 = V();
 function enemyHit(o, d, e) { // 歩兵は頭・胴・脚に分けて判定
