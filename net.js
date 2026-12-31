@@ -54,6 +54,7 @@ window.FPSNet = (() => {
     s.onclose = s.onerror = () => { if (L.ws !== s) return; clearInterval(L.ping); L.ws = null; L.up = false; L.onnews('_down'); if (L.on) L.retry = setTimeout(L.open, 6000); };
   };
   L.join = m => { L.want = m; if (L.up) say('q', { key, mode: m }); else L.open(); };
+  L.top = hide => say('top', { key, hide }); // ランキングをもらう。hide は、自分を載せない設定を変えるときだけ
   L.cancel = () => { L.want = -1; say('x', 0); };
   L.close = () => { L.on = L.up = false; L.want = -1; clearTimeout(L.retry); clearInterval(L.ping); const s = L.ws; L.ws = null; if (s) { s.onclose = s.onerror = s.onmessage = null; try { s.close(1000); } catch {} } };
   // ログイン。公開ページで開いたときだけ使える。結果は別ウィンドウが localStorage に書き、storage の知らせで受け取る

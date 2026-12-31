@@ -83,7 +83,7 @@
   <div class="panel" id="p-main">
     <h1 id="title">宇宙FPS <small>BETA</small></h1>
     <p id="lead">低重力の宇宙ステーションで敵部隊を迎え撃て。重力はときどき消える。</p>
-    <button id="go" disabled>読み込み中…</button> <button id="n-open" class="sub">対戦</button> <button id="k-open" class="sub">着せ替え</button> <button id="v-open" class="sub">バトルパス</button> <button id="s-open" class="sub">設定</button>
+    <button id="go" disabled>読み込み中…</button> <button id="n-open" class="sub">対戦</button> <button id="k-open" class="sub">着せ替え</button> <button id="v-open" class="sub">バトルパス</button> <button id="r-open" class="sub">ランキング</button> <button id="s-open" class="sub">設定</button>
     <div id="m-login" hidden><span id="m-info"></span><span id="m-btns"></span></div>
     <table>
       <tr><td><kbd data-k="KeyW" data-t="W">W</kbd><kbd data-k="KeyA" data-t="A">A</kbd><kbd data-k="KeyS" data-t="S">S</kbd><kbd data-k="KeyD" data-t="D">D</kbd></td><td>移動</td><td><kbd>左クリック</kbd></td><td>撃つ</td></tr>
@@ -129,6 +129,15 @@
     </div>
     <button id="n-back" class="sub">戻る</button>
     <p class="hint warn" id="n-msg" role="status"></p>
+  </div>
+  <div class="panel" id="p-rank" hidden>
+    <h2>ランキング</h2>
+    <div id="r-tabs"><button value="0">FFA</button><button value="1">1v1</button></div>
+    <p id="r-me"></p>
+    <div id="r-list"><table><thead><tr><th>順位</th><th>名前</th><th>レート</th><th>試合数</th></tr></thead><tbody id="r-body"></tbody></table><p id="r-none" role="status"></p></div>
+    <label class="row" id="r-showrow" hidden><span>自分の名前をランキングに載せる</span><input id="r-show" type="checkbox"></label>
+    <p class="hint">ログインして、オンラインのレート戦を3試合すると載ります。上位50人までを表示します。</p>
+    <button id="r-back" class="sub">戻る</button>
   </div>
   <div class="panel" id="p-skin" hidden>
     <div id="k-left">

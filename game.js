@@ -1485,6 +1485,7 @@ NET.lobby.onnews = (k, d) => {
   if (k === '_bench') { FIND.mode = -1; $('n-msg').textContent = `不正の疑いで外されたため、あと約${d | 0}分は相手を探せません。`; }
   if (k === '_dup') { FIND.mode = -1; $('n-msg').textContent = 'ほかの画面で相手を探しているため、こちらは止めました。'; } if (k === '_old') { FIND.mode = -1; $('n-msg').textContent = 'ゲームが新しくなりました。ページを読み込み直してください。'; }
   if (k === '_match' && d?.code) { FIND.mode = -1; NET.lobby.close(); if (MP.solo) mpQuit('', true); /* 練習を切り上げる */ if (document.hidden) document.title = '● 相手が見つかりました'; SFX.wave(); mpConnect(() => NET.enter(d.code, d.tok), '相手が見つかりました。つないでいます…'); }
+  if (!$('p-rank').hidden) { if (k === '_me') NET.lobby.top(); if (k === '_top' && Array.isArray(d?.l)) { RANK.d = d; RANK.bad = false; drawRank(); } if (k === '_down') { RANK.bad = true; drawRank(); } if (k === '_old') { RANK.d = null; drawRank(); $('r-none').textContent = 'ゲームが新しくなりました。ページを読み込み直してください。'; } }
   if (!$('p-net').hidden) mpRoom();
 };
 NET.onrate = d => { if (!MP.match || !Number.isFinite(d?.to)) return; MP.rate = d; const n = d.to - d.from; if (MP.over) banner(`${$('banner').textContent}  レート ${d.to}(${n >= 0 ? '+' : ''}${n})`); mpRoom(); };
@@ -1493,6 +1494,19 @@ setInterval(() => { // 全員そろうか8秒たったら、自動で始める
   if (NET.host && (humans() >= m.n || w > 8000)) { if (!m.rated || humans() > 1) { dmStart(); return; } }
   if (w > (NET.host ? 9000 : 16000)) { mpQuit(); findMatch(m.mode); $('n-msg').textContent = '相手がつながらなかったため、もう一度探しています。'; }
 }, 300);
+// ランキング
+const RANK = { d: null, m: 0 };
+function drawRank() {
+  const d = RANK.d, m = RANK.m, l = d?.l?.[m] || [], me = d?.me?.[m], tb = $('r-body'); const place = i => { while (i && l[i - 1]?.[1] === l[i]?.[1]) i--; return i; }; /* 同じレートは同じ順位 */ tb.textContent = ''; for (const b of document.querySelectorAll('#r-tabs button')) b.setAttribute('aria-pressed', +b.value === m);
+  l.forEach((e, i) => { const tr = document.createElement('tr'); if (me?.i === i) tr.className = 'me'; const n = place(i); if (n < 3) tr.classList.add('t' + (n + 1)); for (const v of [n + 1, cleanName(e[0]), e[1], e[2]]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); } tb.append(tr); });
+  $('r-none').textContent = !d ? (RANK.bad ? 'つながりません。もう一度つないでいます…' : '読み込み中…') : l.length ? '' : 'まだ誰も載っていません。最初の1人になろう。';
+  $('r-me').textContent = !d ? '' : `${MNAME[m]} のあなたのレート ${me.r}  ・  ` + (!d.on ? 'ログインすると載ります' : d.hide ? '載せない設定です' : me.i >= 0 ? `${(me.i < l.length ? place(me.i) : me.i) + 1}位` : me.g < d.min ? `あと${d.min - me.g}試合で載ります` : '圏外');
+  $('r-showrow').hidden = !d?.on; if (d) $('r-show').checked = !d.hide;
+}
+for (const b of document.querySelectorAll('#r-tabs button')) b.onclick = () => { RANK.m = +b.value; drawRank(); };
+$('r-open').onclick = () => { RANK.d = null; RANK.bad = false; $('p-main').hidden = true; $('p-rank').hidden = false; drawRank(); if (NET.lobby.up) NET.lobby.top(); else NET.lobby.open(); $('r-back').focus(); };
+$('r-back').onclick = () => { if (FIND.mode < 0) NET.lobby.close(); $('p-rank').hidden = true; $('p-main').hidden = false; $('r-open').focus(); };
+$('r-show').onchange = () => NET.lobby.top(!$('r-show').checked);
 // ログイン: 最初の画面と、対戦画面の名前の下に出す。各社の設定が済んでいるときだけ
 const LOGIN = { google: 'Google', discord: 'Discord', apple: 'Apple' }; let eraseAt = -9e9, loginMsg = '';
 function drawLogin() {

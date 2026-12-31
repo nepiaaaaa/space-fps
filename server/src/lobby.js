@@ -1,6 +1,7 @@
 // 対戦相手さがし。ゲーム全体で1つだけ動き、待っている人を組にして、部屋への入場券を配る。レートもここで持つ。
 // 本人確認は、合言葉のハッシュで行う。合言葉は、ログインしていない人はブラウザーが作り、ログインした人には画面ごとにここで配る。
 // 保存するもの: r:本人 → レート / a:会社と利用者番号のハッシュ → 本人 / u:本人 → つないだ会社、ゲーム内の名前、使用中の合言葉 / s:合言葉のハッシュ → 本人
+// top: ランキング(FFA、1v1 の上位。ログインしていて、載せない設定にしていない人だけ)
 // i:本人 → 持ち物、装備、XP / o:注文番号 → 注文 / y:支払い番号 → 注文番号。IP アドレスは記録しない。
 import './items.js';
 const F = globalThis.FPSItems;
@@ -35,6 +36,7 @@ export const elo = res => res.map((a, i) => {
 });
 
 const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join(''), DEVICES = 10; // 同時にログインしておける画面の数
+const BOARD = { min: 3, keep: 200, show: 50 }; // ランキングに載るまでの試合数、覚えておく人数、見せる人数
 const BENCH = 600000; // 不正で外された人が、次に相手を探せるまで(ミリ秒)
 export class Lobby {
   constructor(ctx, env) {
@@ -51,14 +53,31 @@ export class Lobby {
     if (!k) { const u = own && await S.get('u:' + own); k = u && !u.l[p] ? own /* ログイン中なら、別の会社を同じ本人に足す */ : !own && !(await S.get('u:' + h)) ? h /* 初めてなら、今までのレートを引き継ぐ */ : hex(16); }
     const u = (await S.get('u:' + k)) || { l: {}, s: [], name: '' }, tok = hex(16), th = await hash(tok); if (own) await this.out(own, h, own === k ? u : null);
     u.l[p] = a; u.s.push(th); while (u.s.length > DEVICES) await S.delete('s:' + u.s.shift());
-    await S.put({ [a]: k, ['u:' + k]: u, ['s:' + th]: k }); return { key: tok };
+    await S.put({ [a]: k, ['u:' + k]: u, ['s:' + th]: k }); await this.rank([k]); return { key: tok };
   }
   async out(k, h, u) { const S = this.ctx.storage, w = u || await S.get('u:' + k); await S.delete('s:' + h); if (w) { w.s = w.s.filter(x => x !== h); if (!u) await S.put('u:' + k, w); } }
+  // ランキング。人を1人ずつ入れ替えて、変わったときだけ true を返す。保存は呼んだ側で1回にまとめる
+  async tops() {
+    if (this.top) return this.top; const S = this.ctx.storage, t = await S.get('top'); if (t) return this.top ||= t;
+    const l = []; for (const [n, u] of await S.list({ prefix: 'u:' })) l.push([n.slice(2), u, await this.card(n.slice(2))]); /* はじめの1回だけ、今までのレートから作る */ if (this.top) return this.top;
+    this.top = [[], []]; for (const x of l) this.place(...x); await S.put('top', this.top); return this.top;
+  }
+  place(k, u, c) {
+    let ch = false; this.top.forEach((a, m) => { const l = a.filter(e => e.k !== k); if (u?.name && !u.hide && c.g[m] >= BOARD.min) l.push({ k, n: u.name, r: c.r[m], g: c.g[m] }); l.sort((x, y) => y.r - x.r || y.g - x.g); l.length = Math.min(l.length, BOARD.keep); if (JSON.stringify(l) !== JSON.stringify(a)) { this.top[m] = l; ch = true; } }); return ch;
+  }
+  async rank(ks) { // ks: レートや名前が変わった人
+    await this.tops(); let ch = false; for (const k of ks) { const u = await this.ctx.storage.get('u:' + k), c = await this.card(k); if (this.place(k, u, c)) ch = true; } if (ch) await this.ctx.storage.put('top', this.top);
+  }
+  async board(d) { // 見る人への返事。本人を見分ける値は渡さず、自分の順位だけ教える
+    const S = this.ctx.storage, h = await hash(d.key), own = await S.get('s:' + h), u = own && await S.get('u:' + own), k = own || h;
+    if (u && typeof d.hide === 'boolean' && d.hide !== !!u.hide) { u.hide = d.hide; await S.put('u:' + k, u); await this.rank([k]); }
+    const t = await this.tops(), c = await this.card(k); return { l: t.map(l => l.slice(0, BOARD.show).map(e => [e.n, e.r, e.g])), me: t.map((l, m) => ({ i: l.findIndex(e => e.k === k), r: c.r[m], g: c.g[m] })), on: !!u, hide: !!u?.hide, min: BOARD.min };
+  }
   async account(op, d) {
     const S = this.ctx.storage, h = await hash(d.key), k = await S.get('s:' + h), u = k && await S.get('u:' + k); if (!u) return { on: false };
-    if (op === 'who') { if (d.name && d.name !== u.name) { u.name = d.name; await S.put('u:' + k, u); } return { on: true, by: Object.keys(u.l), name: u.name }; }
+    if (op === 'who') { if (d.name && d.name !== u.name) { u.name = d.name; await S.put('u:' + k, u); await this.rank([k]); } return { on: true, by: Object.keys(u.l), name: u.name }; }
     if (op === 'logout') { await this.out(k, h); return { on: false }; }
-    if (op === 'erase') { const v = await S.get('i:' + k); for (const o of v?.orders || []) { const q = await S.get('o:' + o); if (q) await S.put('o:' + o, { ...q, k: '' }); } await S.delete([...Object.values(u.l), ...u.s.map(x => 's:' + x), 'u:' + k, 'r:' + k, 'i:' + k]); return { on: false, erased: true }; } // つないだ会社の番号、名前、レートをすべて消す
+    if (op === 'erase') { const v = await S.get('i:' + k); for (const o of v?.orders || []) { const q = await S.get('o:' + o); if (q) await S.put('o:' + o, { ...q, k: '' }); } await S.delete([...Object.values(u.l), ...u.s.map(x => 's:' + x), 'u:' + k, 'r:' + k, 'i:' + k]); await this.rank([k]); return { on: false, erased: true }; } // つないだ会社の番号、名前、レートをすべて消す
   }
   async bag(k) { return { own: {}, eq: {}, xp: {}, prem: {}, st: { m: 0, w: 0, k: 0 }, pl: {}, day: '', got: 0, orders: [], ...(await this.ctx.storage.get('i:' + k)) }; }
   gift(v) { return F.PASS.gift > 0 && (v.pl[F.PASS.season] || []).length >= F.PASS.gift; } // リリース記念の有料パス。遊んだ日(日本時間)は連続でなくてよい
@@ -82,7 +101,7 @@ export class Lobby {
     const u = new URL(req.url);
     if (u.pathname === '/count') { const d = await req.json(), r = this.rooms[d.code]; if (r) { if (d.over || d.n < 1) delete this.rooms[d.code]; else { r.n = d.n; } await this.save(); this.tell(); if (this.rooms[d.code]) await this.match(); } return json(0); } // 部屋からの知らせ(外からは届かない)
     if (u.pathname === '/bench') { const now = Date.now(); for (const [k, t] of this.bench) if (t < now) this.bench.delete(k); this.bench.set((await req.json()).k, now + BENCH); return json(0); }
-    if (u.pathname === '/result') { const d = await req.json(), m = d.mode; const c = []; for (const x of d.res) c.push(await this.card(x.k)); const to = elo(d.res.map((x, i) => ({ r: c[i].r[m], g: c[i].g[m], s: x.s }))), out = d.res.map((x, i) => [c[i].r[m], to[i]]); for (let i = 0; i < c.length; i++) { c[i].r[m] = to[i]; c[i].g[m]++; await this.ctx.storage.put('r:' + d.res[i].k, c[i]); } return json(out); }
+    if (u.pathname === '/result') { const d = await req.json(), m = d.mode; const c = []; for (const x of d.res) c.push(await this.card(x.k)); const to = elo(d.res.map((x, i) => ({ r: c[i].r[m], g: c[i].g[m], s: x.s }))), out = d.res.map((x, i) => [c[i].r[m], to[i]]); for (let i = 0; i < c.length; i++) { c[i].r[m] = to[i]; c[i].g[m]++; await this.ctx.storage.put('r:' + d.res[i].k, c[i]); } await this.rank(d.res.map(x => x.k)); return json(out); }
     if (u.pathname === '/slow') { const now = Date.now(), { ip } = await req.json(); if (this.tries.size > 5000) for (const [q, l] of this.tries) if (now - l[l.length - 1] > 60000) this.tries.delete(q); const l = (this.tries.get(ip) || []).filter(t => now - t < 60000), over = l.length >= 10; if (!over) l.push(now); this.tries.set(ip, l); return json(over); }
     if (u.pathname === '/login') return json(await this.ctx.blockConcurrencyWhile(async () => this.login(await req.json()))); // ログイン(auth.js から。外からは届かない)
     if (u.pathname === '/who' || u.pathname === '/logout' || u.pathname === '/erase') return json(await this.account(u.pathname.slice(1), await req.json()));
@@ -97,6 +116,7 @@ export class Lobby {
     const now = Date.now(), b = this.busy.get(ws) || { t: now, n: 0 }; if (now - b.t > 10000) { b.t = now; b.n = 0; } this.busy.set(ws, b); if (++b.n > 30 || typeof data !== 'string' || data.length > 500) { this.gone(ws); try { ws.close(1000, 'rate'); } catch (e) { /* もう切れている */ } return; }
     let q; try { q = JSON.parse(data); } catch (e) { return; } if (!Array.isArray(q) || !ws.deserializeAttachment()) return; const [op, d] = q;
     if (op === 'x') { this.set(ws, { ...ws.deserializeAttachment(), m: -1, s: now }); this.tell(); return; }
+    if (op === 'top') { if (/^[a-f0-9]{32}$/.test(d?.key)) this.put(ws, [['_top', await this.board(d)]]); return; }
     if ((op !== 'q' && op !== 'me') || !/^[a-f0-9]{32}$/.test(d?.key)) return; const k = await this.who(d.key), c = await this.card(k); if (!ws.deserializeAttachment()) return;
     this.put(ws, [['_me', c]]); if (op === 'me' || !(Number.isInteger(d.mode) && RULES[d.mode])) return;
     const till = this.bench.get(k); if (till > now) { this.put(ws, [['_bench', Math.ceil((till - now) / 60000)]]); return; }
