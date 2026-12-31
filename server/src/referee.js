@@ -24,8 +24,8 @@ const vec = a => Array.isArray(a) && a.length === 3 && a.every(v => num(v) && Ma
 const ARMS = [
   { max: () => 45, range: 130, times: [[1000, 18], [4000, 38]] },
   { max: d => 400 * clamp(1 - (d - 8) / 17.5, .08, 1), range: 130, times: [[1400, 4], [6000, 9]] },
-  { max: () => 116, near: 10, ev: 'boom' }, { max: () => 150, range: 7, times: [[1200, 4]] }, { max: () => 110, near: 9.5, ev: 'well' }, { max: () => 900, near: 14, flat: true, ev: 'strike' },
-  { max: () => 150, range: 8, times: [[1300, 5]] }, // 6 ブレード
+  { max: () => 116, near: 10, ev: 'boom' }, { max: () => 150, range: 6, times: [[1200, 4]] }, { max: () => 110, near: 9.5, ev: 'well' }, { max: () => 900, near: 14, flat: true, ev: 'strike' },
+  { max: () => 150, range: 6.5, times: [[1300, 5]] }, // 6 ブレード
 ];
 
 // 狙い方の見張り。人の手では続かない動きだけを数える。回線の乱れや偶然でも1回は起きるので、くり返したときだけ外す

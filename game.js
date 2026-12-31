@@ -44,7 +44,7 @@ const CFG = {
   gravLow: 7, lowTime: 30, zeroTime: 13,   // 低重力の強さ、低重力と無重力それぞれの秒数
   zeroSpeed: 16, zeroBoost: 23, zeroAccel: 62, zeroBrake: 1.5, zeroDash: 27, // 無重力: ふつうの速さ、Shift 長押しの速さ、加速、手を離したときの止まりやすさ、ダッシュの初速
   underY: -.9, underGrace: 1.5, underDmg: 20, // 無重力中の床下: 判定の高さ、ダメージまでの秒数、0.5秒ごとのダメージ
-  bladeRun: 1.3, bladeFly: 1.2, bladeDash: 1.15, bladeReach: 3.6, bladeLunge: 6, // ブレードを持っている間の走る速さ、無重力の速さ、ダッシュの倍率、刃の届く距離、踏み込む距離
+  bladeRun: 1.3, bladeFly: 1.2, bladeDash: 1.15, bladeReach: 2.6, bladeLunge: 4.5, bladeWide: .75, // ブレードを持っている間の走る速さ、無重力の速さ、ダッシュの倍率、刃の届く距離、踏み込む距離、照準の線から横に外れてよい距離
   streak: 8,                               // 軌道砲がもらえる連続撃墜数
 };
 const WEAPONS = [
@@ -838,22 +838,23 @@ function callStrike() {
   G.strike = 0; G.safeT = 0; const p = o.clone().addScaledVector(d, t); addStrike(p, false); if (MP.on) NET.send('strike', { p: arr(p) }); banner('軌道砲 着弾まで 1 秒');
 }
 // ブレード: 近くの敵へ踏み込んで、前方をまとめて斬る。振り始めから 0.17 秒間、刃に触れた敵へ1回ずつ当たる
-const reachOf = (e, o, d) => { if (e.net && (!e.alive || mate(e.net))) return null; const q = v1.subVectors(e.m.position, o), l = Math.max(0, q.length() - e.T.r * .5), a = q.normalize().dot(d); return l <= CFG.bladeLunge && canSee(o, e.m.position) ? { l, a } : null; };
+const asideOf = (e, o, d) => { let w = Infinity; for (const y of e.type === 'soldier' ? [.6, 0, -.6] : [0]) { const q = v2.copy(e.m.position).sub(o); q.y += y; const f = q.dot(d); if (f > 0) w = Math.min(w, Math.sqrt(Math.max(0, q.lengthSq() - f * f))); } return e.type === 'soldier' ? w : w - e.T.r * .7; }; // 照準の線から敵の体までの横のずれ。後ろの敵には当たらない
+const reachOf = (e, o, d) => { if (e.net && (!e.alive || mate(e.net))) return null; const q = v1.subVectors(e.m.position, o), l = Math.max(0, q.length() - e.T.r * .5), a = q.normalize().dot(d); return l <= CFG.bladeLunge && canSee(o, e.m.position) ? { l, a, w: asideOf(e, o, d) } : null; };
 function slash() {
   const w = WEAPONS[3]; if (time < G.nextShot || G.swap > .1 || G.deadT > 0 || MP.over) return; G.trigger = false; G.nextShot = time + w.rate; G.slashAt = time; G.slashS = -(G.slashS || -1); G.slashT = .17; G.slashed = new Set(); G.slashTo = null; SFX.slash(); if (MP.on) { G.safeT = 0; NET.send('act', 2); }
-  const o = eyePos().clone(), d = camera.getWorldDirection(V()); let td = CFG.bladeLunge; for (const e of enemies) { const q = reachOf(e, o, d); if (q && q.l < td && q.a > .85) { td = q.l; G.slashTo = e; } }
+  const o = eyePos().clone(), d = camera.getWorldDirection(V()); let td = CFG.bladeLunge; for (const e of enemies) { const q = reachOf(e, o, d); if (q && q.l < td && q.a > .95) { td = q.l; G.slashTo = e; } }
 }
 function slashUpdate(dt) {
   if (!(G.slashT > 0)) return; G.slashT -= dt; if (G.deadT > 0 || !blade()) { G.slashT = 0; return; }
   const w = WEAPONS[3], o = eyePos().clone(), d = camera.getWorldDirection(V()), to = G.slashTo; let hit = null;
   if (to && enemies.includes(to)) { const q = V().subVectors(to.m.position, o); if (!G.zero) q.y = 0; const l = q.length(); if (l > 1.7) { q.divideScalar(l); const n = pl.vel.dot(q); if (n < 19) pl.vel.addScaledVector(q, 19 - n); } }
-  for (const e of [...enemies]) { if (G.slashed.has(e)) continue; const q = reachOf(e, o, d); if (!q || q.l > CFG.bladeReach || (q.a < .5 && q.l > 1)) continue; G.slashed.add(e); hit = e.m.position.clone(); addCut(hit.clone().addScaledVector(d, -.5), G.slashS > 0 ? .5 : -.36); burst(hit, w.color, 10, 7, .05, .3); burst(hit, 0xffffff, 8, 11, .03, .22); e.vel.addScaledVector(d, 4); damageEnemy(e, MP.on ? w.pvp : w.dmg, false, 6); }
+  for (const e of [...enemies]) { if (G.slashed.has(e)) continue; const q = reachOf(e, o, d); if (!q || q.l > CFG.bladeReach || q.w > CFG.bladeWide) continue; G.slashed.add(e); hit = e.m.position.clone(); addCut(hit.clone().addScaledVector(d, -.5), G.slashS > 0 ? .5 : -.36); burst(hit, w.color, 10, 7, .05, .3); burst(hit, 0xffffff, 8, 11, .03, .22); e.vel.addScaledVector(d, 4); damageEnemy(e, MP.on ? w.pvp : w.dmg, false, 6); }
   if (hit) { SFX.slashHit(); flash(hit, w.color, 30); shake = Math.max(shake, .28); }
 }
 function melee() {
   if (blade()) return slash();
-  if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.9;
-  for (const e of enemies) { if (e.net && (!e.alive || mate(e.net))) continue; v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && v1.normalize().dot(d) > .55 && canSee(o, e.m.position)) { bd = l; best = e; } }
+  if (time - G.meleeAt < .6 || G.deadT > 0 || MP.over) return; G.meleeAt = time; SFX.swing(); const o = eyePos().clone(), d = camera.getWorldDirection(V()); let best = null, bd = 2.4;
+  for (const e of enemies) { if (e.net && (!e.alive || mate(e.net))) continue; v1.subVectors(e.m.position, o); const l = v1.length() - e.T.r * .5; if (l < bd && asideOf(e, o, d) < CFG.bladeWide && canSee(o, e.m.position)) { bd = l; best = e; } }
   if (best) { G.safeT = 0; pl.vel.addScaledVector(d, 3); best.vel.addScaledVector(d, 6); damageEnemy(best, 150, false, 3); SFX.punch(); shake = Math.max(shake, .25); }
 }
 const hp0 = V();
