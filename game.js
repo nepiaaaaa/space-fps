@@ -419,7 +419,7 @@ function explode(p, color, size) {
 // ───────── 武器モデル ─────────
 const vm = new THREE.Group(); camera.add(vm); // 視野角を変えても武器の見た目の大きさが変わらないよう、描画時に縮尺を合わせる
 const VM_FOV = 64;
-const SK = window.FPSkins({ THREE, $, NET: window.FPSNet, models, S, unpack: async b => new GLTFLoader().parseAsync(await unpackModel(b), ''), esc: s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`) }); // スキン(skins.js)
+const SK = window.FPSkins({ THREE, $, NET: window.FPSNet, models, S, post: { EffectComposer, RenderPass, UnrealBloomPass, OutputPass }, unpack: async b => new GLTFLoader().parseAsync(await unpackModel(b), ''), esc: s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`) }); // スキン(skins.js)
 const guns = ['rifle', 'shotgun', 'launcher', 'blade'].map((n, i) => {
   const g = new THREE.Group(), m = models[n]; g.add(m);
   prepGun(m, i, WEAPONS[i].color); g.scale.setScalar(.8); g.visible = false; vm.add(g); return g;
@@ -1506,7 +1506,7 @@ function drawFind() {
 // ───────── メインループ ─────────
 reset(); showBest(); showSettings(); applyGraphics(); sun.shadow.needsUpdate = true;
 let fpsN = 0, fpsT = 0;
-let last = performance.now(), menuT = 0;
+let last = performance.now(), menuT = 0, skOn = false;
 function frame(now) {
   requestAnimationFrame(frame);
   fpsN++; if (now - fpsT > 500) { if (S.fps) $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'; fpsT = now; fpsN = 0; }
@@ -1516,7 +1516,7 @@ function frame(now) {
   if (state === 'menu') { menuT += dt * .06; camera.position.set(Math.sin(menuT) * 44, 15, Math.cos(menuT) * 44); camera.lookAt(-6, 6, -8); sky.position.copy(camera.position); }
   else if (state !== 'pause') { placeCamera(dt); hud(dt); }
   if (ac) { if (state === 'play') updateListener(); updateHums(state === 'play' && !MP.over && !(MP.solo && MP.menu)); }
-  if (SK.open === 'skin') SK.render(renderer, dt, scene.environment); else composer.render();
+  if (SK.open === 'skin') { SK.render(renderer, dt); skOn = true; } else { if (skOn) { skOn = false; resize(); } composer.render(); }
 }
 requestAnimationFrame(frame);
 { const t = document.body.textContent + WEAPONS.map(w => w.name).join('') + '0123456789首位残機秒次襲来無低重力戻正常損傷危険勝利使用可能あと人連続撃破脱落ウェーブまもなく足場へ軌道砲着弾落下した';
