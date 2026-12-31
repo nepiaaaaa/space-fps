@@ -32,7 +32,7 @@ export async function shop(req, env, u, lobby) {
   }
   if (req.headers.get('Origin') !== u.origin) return json({ error: 'forbidden' }, 403); let d; try { d = JSON.parse(body); } catch (e) { d = null; } if (!d || !KEY.test(d.key)) return json({ error: 'bad' }, 400);
   const id = typeof d.id === 'string' ? d.id : '';
-  if (op === 'me' || op === 'equip') { const r = await lobby(op === 'me' ? 'inv' : 'equip', { key: d.key, id, test: flags.test }); return r.error ? json(r, 400) : json({ ...r, ...flags }); }
+  if (op === 'me' || op === 'equip') { const r = await lobby(op === 'me' ? 'inv' : 'equip', { key: d.key, id, test: flags.test, play: d.play === 1 }); return r.error ? json(r, 400) : json({ ...r, ...flags }); }
   if (op === 'buy') {
     if (!flags.sell) return json({ error: 'off' }, 404); const x = F.PASS.id === id ? F.PASS : F.by[id]; if (!x || !x.price) return json({ error: 'item' }, 400);
     const r = await lobby('order', { key: d.key, id, price: x.price, test: flags.test }); if (r.error) return json(r, 400);

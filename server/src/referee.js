@@ -143,6 +143,6 @@ export class Referee {
     if (o.hp > .01) { this.send(o.id, 'hit', { d: Math.round(d), h, hp: +o.hp.toFixed(1) }, by); return; }
     o.hp = 0; o.todo = []; o.dead = now; o.d++; o.streak = 0; o.strike = 0; const e = by !== o.id && m.e.get(by), l = o.hist, b = l[l.length - 1], a = l[l.length - 2], s = a && b.t > a.t ? 1000 / Math.max(50, b.t - a.t) : 0;
     if (e) { e.k++; if (m.size && e.t >= 0) m.score[e.t]++; if (++e.streak % STREAK === 0) e.strike = 1; }
-    this.send(0, 'die', { by, h, w, p: b?.p || [0, 0, 0], v: s ? b.p.map((v, i) => clamp((v - a.p[i]) * s, -30, 30)) : [0, 0, 0] }, o.id); o.hist = []; if (e && this.rule?.rated && e.k >= this.rule.goal) this.finish();
+    this.send(0, 'die', { by, h, w, p: b?.p || [0, 0, 0], v: s ? b.p.map((v, i) => clamp((v - a.p[i]) * s, -30, 30)) : [0, 0, 0] }, o.id); o.hist = []; if (e && (this.rule?.rated || !m.old) && (m.size && e.t >= 0 ? m.score[e.t] : e.k) >= (this.rule?.goal ?? m.goal)) this.finish(); // 目標に届いた瞬間にサーバーが終わらせる。部屋の主に任せると、最後の1点が人によって食いちがう
   }
 }

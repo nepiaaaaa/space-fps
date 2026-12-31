@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宇宙FPS 試作版</title>
+<meta name="description" content="低重力の宇宙ステーションで戦う、ブラウザで遊べるFPS。CPUや友達との対戦もできます。">
+<meta property="og:title" content="宇宙FPS">
+<meta property="og:type" content="website">
+<meta property="og:description" content="重力が消える宇宙ステーションで撃ち合う、ブラウザで遊べるFPS。インストールなしで、パソコンですぐ遊べます。">
+<meta property="og:url" content="https://space-fps.space-fps.workers.dev/play">
+<meta property="og:image" content="https://space-fps.space-fps.workers.dev/assets/card.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23060b16'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23ffb347'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='4' fill='none' stroke='%236fe3ff' stroke-width='2' transform='rotate(-20 16 16)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/oxanium@6.0.0/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/oxanium@6.0.0/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/wdxl-lubrifont-jp-n@6.0.1/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/m-plus-1@6.0.1/500.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <canvas id="cross"></canvas>
+  <div id="hit">✕</div>
+  <canvas id="ears" width="840" height="840"></canvas>
+  <div id="dnums"></div>
+  <div id="dmgdir"></div>
+  <div id="vignette"></div>
+  <div id="feed"></div>
+  <div id="tags"></div>
+  <div id="aim"></div>
+  <div id="kills"></div>
+  <div id="dead" hidden><b id="dead-by"></b><br>復活まで <span id="dead-t"></span></div>
+  <div id="board" hidden></div>
+  <div id="under" hidden><b>危険区域  床の上へ</b><span id="under-t"></span></div>
+  <div id="prot" hidden><b>無敵</b> <span id="prot-t"></span><i id="b-prot"></i><small>攻撃すると解けます</small></div>
+  <div id="banner"></div>
+  <div id="grav"><span id="gname"></span> <b id="gnum"></b><div class="gbar"><i id="b-grav"></i></div><small id="gnext"></small></div>
+
+  <div id="wait" hidden></div>
+  <div id="top"><span id="wave"></span><span id="left"></span></div>
+  <div id="scorebox"><b id="score">0</b><small id="combo"></small></div>
+  <canvas id="radar" width="300" height="300"></canvas>
+
+  <div id="vitals">
+    <div class="vhead"><b id="hp">100</b><span>体力<small id="hp-st"></small></span></div>
+    <div class="bar hp" id="hpbar"><u id="b-hp2"></u><i id="b-hp"></i></div>
+  </div>
+  <div id="weapon">
+    <div id="wname"></div>
+    <div><b id="ammo"></b> <span id="reserve"></span></div>
+    <div id="mag"><i id="b-mag"></i></div>
+    <div id="slots"></div>
+    <div id="gear">重力グレネード <kbd data-k="KeyG" data-t="G">G</kbd> <b id="nades"></b><br>軌道砲 <kbd data-k="KeyF" data-t="F">F</kbd> <span id="strike"></span></div>
+  </div>
+  <div id="boss" hidden><label>母艦ガーディアン</label><div class="bar hp"><i id="b-boss"></i></div></div>
+</div>
+
+<div id="fps" hidden></div>
+
+<div id="fsgate">
+  <div class="panel">
+    <h1>宇宙FPS <small>試作版</small></h1>
+    <p class="fs-lead">このゲームはフルスクリーンで遊びます。</p>
+    <p class="hint">パソコンのChromeかEdge、キーボードとマウスが必要です。最初に約20MBを読み込みます。音が出ます。</p>
+    <button id="fs-yes">フルスクリーンにする</button> <button id="fs-no" class="sub" hidden>このまま遊ぶ</button>
+    <p class="hint">終わるときは、Esc を長押しするとフルスクリーンが解除されます。</p>
+    <p class="hint warn" id="fs-msg" role="status"></p>
+  </div>
+</div>
+
+<div id="menu">
+  <div class="panel" id="p-main">
+    <h1 id="title">宇宙FPS <small>試作版</small></h1>
+    <p id="lead">低重力の宇宙ステーションで敵部隊を迎え撃て。重力はときどき消える。</p>
+    <button id="go" disabled>読み込み中…</button> <button id="n-open" class="sub">対戦</button> <button id="k-open" class="sub">着せ替え</button> <button id="v-open" class="sub">バトルパス</button> <button id="s-open" class="sub">設定</button>
+    <div id="m-login" hidden><span id="m-info"></span><span id="m-btns"></span></div>
+    <table>
+      <tr><td><kbd data-k="KeyW" data-t="W">W</kbd><kbd data-k="KeyA" data-t="A">A</kbd><kbd data-k="KeyS" data-t="S">S</kbd><kbd data-k="KeyD" data-t="D">D</kbd></td><td>移動</td><td><kbd>左クリック</kbd></td><td>撃つ</td></tr>
+      <tr><td><kbd data-k="ShiftLeft" data-t="Shift">Shift</kbd></td><td>スプリント、空中ではダッシュ</td><td><kbd>右クリック</kbd></td><td>照準をのぞく</td></tr>
+      <tr><td><kbd data-k="KeyC" data-t="C">C</kbd><kbd data-k="KeyC2" data-t="Ctrl">Ctrl</kbd></td><td>しゃがむ、走行中はスライディング</td><td><kbd data-k="KeyR" data-t="R">R</kbd> <kbd data-k="KeyV" data-t="V">V</kbd></td><td>リロード、近接攻撃</td></tr>
+      <tr><td><kbd data-k="Space" data-t="Space">Space</kbd></td><td>ジャンプ、空中でもう一度</td><td><kbd data-k="KeyG" data-t="G">G</kbd></td><td>重力グレネード</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>一時停止(対戦中は <kbd>Tab</kbd> で得点表)</td><td><kbd data-k="KeyF" data-t="F">F</kbd></td><td>軌道砲(8 連続撃墜)</td></tr>
+      <tr><td colspan="2">無重力中は見た方向へ飛ぶ。<kbd data-k="ShiftLeft" data-t="Shift">Shift</kbd> 加速、<kbd data-k="Space" data-t="Space">Space</kbd> 上昇、<kbd data-k="KeyC" data-t="C">C</kbd><kbd data-k="KeyC2" data-t="Ctrl">Ctrl</kbd> 下降</td><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></td><td>武器切り替え(4 はブレード。持つと速く走れる)</td></tr>
+    </table>
+    <p id="best"></p>
+  </div>
+  <div class="panel" id="p-net" hidden>
+    <h2>対戦</h2>
+    <div id="d-modes"><button value="0">全員敵</button><button value="1">1v1</button><button value="2">2v2</button><button value="3">3v3</button></div>
+    <p class="hint" id="d-info"></p>
+    <select id="d-mode" hidden><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+    <div id="n-in">
+      <label class="row"><span>名前</span><input id="n-name" type="text" maxlength="12" autocomplete="off"></label>
+      <div class="row" id="a-row" hidden><span id="a-info"></span><span id="a-btns"></span></div>
+      <div class="row" id="q-row"><span id="q-info">オンラインの相手と遊ぶ</span><button id="q-go">相手を探す</button></div>
+      <div class="row"><span>1人で遊ぶ(相手はCPU)</span><button id="n-solo">すぐ始める</button></div>
+      <div class="row"><span>友達と遊ぶ</span><button id="n-make">部屋を作る</button></div>
+      <div class="row"><label for="n-num">友達の部屋に入る</label><span><input id="n-num" type="text" maxlength="6" placeholder="番号6文字" autocomplete="off" spellcheck="false"> <button id="n-join">入る</button></span></div>
+      <p class="hint">部屋を作ると出てくる番号を友達に伝えます(最大8人)。通信は中継サーバーを通るので、ほかの人にIPアドレスは伝わりません。<a href="privacy.html" target="_blank" rel="noopener">保存する情報について</a></p>
+    </div>
+    <div id="n-find" hidden>
+      <p id="q-title"></p>
+      <p id="q-count"><b id="q-n">1</b> <span id="q-need"></span></p>
+      <p class="hint" id="q-note"></p>
+      <button id="q-play">CPUと練習しながら待つ</button> <button id="q-stop" class="sub">やめる</button>
+    </div>
+    <div id="n-opts" class="cols">
+      <section><label class="row" id="d-brow"><span>CPUの人数</span><select id="d-bots"><option value="0">0人</option><option value="1">1人</option><option value="2">2人</option><option value="3">3人</option><option value="4">4人</option><option value="5">5人</option><option value="6">6人</option><option value="7">7人</option></select></label>
+      <label class="row"><span>CPUの強さ</span><select id="d-level"><option value="0">よわい</option><option value="1">ふつう</option><option value="2">つよい</option></select></label></section>
+      <section><label class="row"><span>勝利条件</span><select id="d-goal"><option value="10">10撃破</option><option value="20">20撃破</option><option value="30">30撃破</option></select></label>
+      <label class="row"><span>制限時間</span><select id="d-min"><option value="5">5分</option><option value="10">10分</option><option value="15">15分</option></select></label></section>
+    </div>
+    <div id="n-room" hidden>
+      <p id="n-share">部屋番号 <b id="n-code"></b> <button id="n-copy" class="sub small">番号をコピー</button></p>
+      <div id="n-list"></div>
+      <p class="hint" id="n-wait"></p>
+      <button id="n-go">対戦を始める</button> <button id="n-swap" class="sub">チームを替える</button> <button id="n-set" class="sub">設定</button> <button id="n-lock" class="sub" hidden>新しい入室を止める</button> <button id="n-leave" class="sub">部屋を出る</button>
+    </div>
+    <button id="n-back" class="sub">戻る</button>
+    <p class="hint warn" id="n-msg" role="status"></p>
+  </div>
+  <div class="panel" id="p-skin" hidden>
+    <div id="k-left">
+      <h2>着せ替え</h2>
+      <div id="k-tabs"><button value="s">兵士</button><button value="r">ライフル</button><button value="g">ショットガン</button><button value="l">ランチャー</button><button value="b">ブレード</button></div>
+      <div id="k-grid"></div>
+      <button id="k-back" class="sub">戻る</button>
+      <p class="hint warn" id="k-msg" role="status"></p>
+    </div>
+    <div id="k-side">
+      <div id="k-view"><span id="k-load">読み込み中…</span></div>
+      <div id="k-info"><p><b id="k-name"></b> <span id="k-rar"></span></p><p id="k-fxn"></p><button id="k-act"></button> <button id="k-try" class="sub">キルエフェクトを見る</button><p class="hint" id="k-why"></p><a id="k-legal" href="/shop/legal" target="_blank" rel="noopener" hidden>特定商取引法に基づく表記</a></div>
+    </div>
+  </div>
+  <div class="panel" id="p-pass" hidden>
+    <h2 id="v-name"></h2>
+    <div class="row"><span><b id="v-tier"></b> <span id="v-xp"></span></span><button id="v-buy"></button></div>
+    <div class="bar" id="v-bar"><i id="b-xp"></i></div>
+    <p id="v-gift" hidden></p>
+    <p class="hint" id="v-why"></p>
+    <div id="v-track"></div>
+    <p class="hint">XPはオンラインの試合の時間、撃破数、勝利でたまります(1日4,000まで)。1人用ではたまりません。スキンで強さや当たり判定は変わりません。</p>
+    <button id="v-back" class="sub">戻る</button> <a id="v-legal" href="/shop/legal" target="_blank" rel="noopener" hidden>特定商取引法に基づく表記</a>
+    <p class="hint warn" id="v-msg" role="status"></p>
+  </div>
+  <div class="panel" id="p-set" hidden>
+   <div id="set-main">
+    <h2>設定</h2>
+    <div class="cols">
+      <section>
+        <h3>マウス感度</h3>
+        <p class="hint">普段遊んでいるゲームを選び、そのゲームの感度を入れると、同じ振り向き距離になります。</p>
+        <label class="row"><span>ゲーム</span><select id="s-game"></select></label>
+        <label class="row"><span id="s-vlabel">そのゲームでの感度</span><input id="s-val" type="number" min="0" step="any"></label>
+        <label class="row"><span>マウスの DPI</span><input id="s-dpi" type="number" min="50" step="50"></label>
+        <p id="s-turn"></p>
+        <p class="hint" id="s-same"></p>
+        <p class="hint warn" id="s-note"></p>
+        <label class="row"><span>照準をのぞいたときの倍率</span><input id="s-ads" type="number" min="0.1" max="3" step="0.05"></label>
+        <div class="row"><button id="s-meas" class="sub small">定規で測って補正する</button><span><span id="s-trim"></span> <button id="s-reset" class="sub small">戻す</button></span></div>
+      </section>
+      <section>
+        <h3>画面</h3>
+        <label class="row"><span>視野角の合わせ方</span><select id="s-fgame"></select></label>
+        <label class="row"><span id="s-flabel">視野角</span><input id="s-fovn" type="number" step="any"></label>
+        <input id="s-fov" type="range" step="1" aria-label="視野角">
+        <p class="hint" id="s-fnote"></p>
+        <label class="row"><span>グラフィック</span><select id="s-preset"><option value="low">低(軽さ優先)</option><option value="mid">中</option><option value="high">高</option><option value="ultra">最高</option><option value="custom" disabled>カスタム</option></select></label>
+        <label class="row"><span>解像度</span><select id="s-scale"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
+        <label class="row"><span>影</span><select id="s-shadow"><option value="0">なし</option><option value="1">低</option><option value="2">高</option><option value="3">最高</option></select></label>
+        <label class="row"><span>ふちのギザギザ軽減</span><select id="s-aa"><option value="0">なし</option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option></select></label>
+        <label class="row"><span>漂う岩</span><select id="s-rocks"><option value="0">なし</option><option value="12">少ない</option><option value="24">ふつう</option><option value="40">多い</option><option value="60">とても多い</option></select></label>
+        <label class="row"><span>光のにじみ</span><input id="s-bloom" type="checkbox"></label>
+        <label class="row"><span>FPS を表示</span><input id="s-fps" type="checkbox"></label>
+        <h3>音</h3>
+        <label class="row"><span>音量</span><input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
+        <label class="row"><span>敵の足音と銃声の大きさ</span><input id="s-foe" type="range" min="0.4" max="2" step="0.1"></label>
+        <label class="row"><span>聞いている機器</span><select id="s-ear"><option value="hp">ヘッドホン、イヤホン</option><option value="sp">スピーカー</option></select></label>
+        <div class="row"><button id="s-try" class="sub small">音の向きを試す</button><span id="s-tryt" role="status"></span></div>
+        <label class="row"><span>足音などの向きを画面にも出す(射撃音は出ません)</span><input id="s-sview" type="checkbox"></label>
+        <p class="hint">敵の位置は、ヘッドホンかイヤホンがいちばん分かりやすくなります。Windows やヘッドセットの立体音響は切ってください。</p>
+      </section>
+      <section>
+        <h3>照準と表示</h3>
+        <div class="row"><span>照準</span><span class="xset"><canvas id="s-xprev"></canvas><button id="s-xopen" class="sub small">照準を作る</button></span></div>
+        <label class="row"><span>与えたダメージを表示</span><input id="s-dnum" type="checkbox"></label>
+        <h3>操作</h3>
+        <label class="row"><span>のぞき込みを切り替え式にする</span><input id="s-adsT" type="checkbox"></label>
+        <label class="row"><span>しゃがみを切り替え式にする</span><input id="s-crT" type="checkbox"></label>
+      </section>
+      <section>
+        <h3>キーの割り当て</h3>
+        <p class="hint">変えたい項目を押してから、使うキーかマウスのサイドボタンを押します。</p>
+        <div id="k-list"></div>
+        <button id="k-reset" class="sub small">最初の割り当てに戻す</button>
+      </section>
+    </div>
+    <p class="hint">設定にあるゲーム名は、それぞれの会社の商標です。このゲームとは関係ありません。</p>
+    <button id="s-close">戻る</button>
+   </div>
+   <div id="set-x" hidden>
+    <h2>照準を作る</h2>
+    <div class="xtop"><div class="xview"><canvas id="x-real"></canvas><small>実際の大きさ</small></div><div class="xview"><canvas id="x-big"></canvas><small>3倍</small></div></div>
+    <div class="xbtn"><button class="sub small" data-xm="p">部品で作る</button><button class="sub small" data-xm="d">点で描く</button></div>
+    <div class="cols">
+      <section>
+        <label class="row"><span>色</span><input id="x-col" type="color"></label>
+        <div id="x-list"></div>
+      </section>
+      <section>
+        <div id="x-parts">
+          <h3>ひな形</h3>
+          <div class="xbtn" id="x-pre"></div>
+          <h3>出す線</h3>
+          <div class="xchk"><label><input type="checkbox" data-xs="up">上</label><label><input type="checkbox" data-xs="dn">下</label><label><input type="checkbox" data-xs="lf">左</label><label><input type="checkbox" data-xs="rt">右</label></div>
+          <label class="row"><span>撃つと広がる</span><input type="checkbox" data-xs="dyn"></label>
+        </div>
+        <div id="x-paint" hidden>
+          <div id="x-pal"></div>
+          <canvas id="x-grid" width="600" height="600"></canvas>
+          <div class="xchk"><label><input type="checkbox" id="x-mh" checked>左右対称</label><label><input type="checkbox" id="x-mv" checked>上下対称</label></div>
+          <div class="xbtn"><button id="x-undo" class="sub small">1つ戻す</button><button id="x-clear" class="sub small">全部消す</button></div>
+          <p class="hint">左ドラッグで描き、右ドラッグで消します。</p>
+        </div>
+      </section>
+    </div>
+    <h3>友達と共有</h3>
+    <label class="row"><span>この照準のコード</span><span class="xshare"><input id="x-code" type="text" readonly><button id="x-copy" class="sub small">コピー</button></span></label>
+    <label class="row"><span>もらったコード</span><span class="xshare"><input id="x-in" type="text" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="XH1-"><button id="x-load" class="sub small">読み込む</button></span></label>
+    <p class="hint" id="x-msg" role="status"></p>
+    <button id="x-close">設定に戻る</button>
+   </div>
+  </div>
+</div>
+<script src="net.js"></script>
+<script src="sound.js"></script>
+<script src="items.js"></script>
+<script src="blades.js"></script>
+<script src="skins.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

@@ -83,5 +83,8 @@ globalThis.FPSItems = (() => {
   const tier = xp => Math.min(PASS.tiers, Math.floor((xp || 0) / PASS.step));
   // 持ち物の判定。inv: サーバーに保存した { own, xp, prem, st }。t は決済のテスト中に得たもので、本番のかぎに替えると使えなくなる
   const owns = (inv, id, test) => { const x = by[id], ok = s => s && (s !== 't' || test); if (!x) return false; if (!x.rar || ok(inv.own?.[id])) return true; if (x.goal) return (inv.st?.[x.goal[0]] || 0) >= x.goal[1]; return !!x.pass && x.pass[1] <= tier(inv.xp?.[PASS.season]) && (x.pass[0] === 'free' || !!ok(inv.prem?.[PASS.season])); };
-  return { items, by, FX, PASS, PRICE, GOALS, SLOTS: { s: '兵士', r: 'ライフル', g: 'ショットガン', l: 'ランチャー', b: 'ブレード' }, RAR: ['標準', 'レア', 'エピック', 'レジェンド'], tier, owns };
+  // /play は、Xなどで広めるためのページ。true の間は、価格や購入を出さず、バトルパスのスキンだけを並べ、来た人全員に有料の段も配る。
+  // false にして公開すると、同じURLのまま販売のある版になる。レート、名前、スキン、バトルパスの進みは / と共通なので、そのまま残る
+  const PLAY_FREE = true;
+  return { PLAY_FREE, items, by, FX, PASS, PRICE, GOALS, SLOTS: { s: '兵士', r: 'ライフル', g: 'ショットガン', l: 'ランチャー', b: 'ブレード' }, RAR: ['標準', 'レア', 'エピック', 'レジェンド'], tier, owns };
 })();
