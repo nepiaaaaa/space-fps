@@ -35,8 +35,9 @@ export async function auth(req, raw, u, lobby) { // lobby(op, 中身): レート
   const env = tidy(raw);
   const op = u.pathname.slice(6), back = p => `${u.origin}/auth/cb/${p}`;
   if (op === 'list' && req.method === 'GET') return json(Object.keys(P).filter(p => has(env, p)));
-  const m = /^cb\/([a-z]+)$/.exec(op);
+  const m = /^cb\/([a-z]+)$/.exec(op), slow = async () => !!raw.AUTH_LIMIT && !(await raw.AUTH_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'none' })).success; // 同じ所からのログインの操作は1分に10回まで。数えるだけで、IPアドレスは保存しない
   if (m && req.method === 'GET') {
+    if (await slow()) return done('ログインの回数が多すぎます。1分ほど待ってから、もう一度試してください。', '', false);
     let c = null; try { const v = (req.headers.get('Cookie') || '').split(/;\s*/).find(x => x.startsWith(COOKIE + '=')); c = JSON.parse(new TextDecoder().decode(unb64(v.slice(COOKIE.length + 1)))); } catch (e) { /* 期限切れなど */ }
     const p = m[1], q = u.searchParams, pop = !!(c && c.pop); if (!c || !has(env, p) || c.p !== p || !c.st || q.get('state') !== c.st) return done('ログインの受付時間が過ぎました。ゲームに戻って、もう一度押してください。', '', false);
     if (!q.get('code')) return done('ログインをやめました。', '', pop);
@@ -49,6 +50,7 @@ export async function auth(req, raw, u, lobby) { // lobby(op, 中身): レート
   }
   if (req.method !== 'POST' || req.headers.get('Origin') !== u.origin) return json({ error: 'forbidden' }, 403); // ほかのサイトからは操作させない
   const t = await req.text(); let d; try { d = t.length < 600 && JSON.parse(t); } catch (e) { d = null; } if (!d || !KEY.test(d.key)) return json({ error: 'bad' }, 400);
+  if (op !== 'me' && await slow()) return json({ error: 'slow' }, 429);
   if (op === 'start') {
     if (!has(env, d.p)) return json({ error: 'off' }, 404); const w = P[d.p], st = rand(24), ver = rand(48), q = new URLSearchParams({ response_type: 'code', client_id: w.id(env), redirect_uri: back(d.p), state: st, ...w.more });
     if (w.pkce) { q.set('code_challenge', b64(await crypto.subtle.digest('SHA-256', enc.encode(ver)))); q.set('code_challenge_method', 'S256'); }
